@@ -230,4 +230,52 @@ describe('Phase 8: reply classification, reconciliation, and summary', () => {
     });
     expect(tooEarly).toBe(false);
   });
+
+  it('executes Notion queries sequentially (max 1 in-flight) in summary and replies', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, result: { message_id: 1 } }),
+      })
+    );
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    const query = vi.fn().mockImplementation(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight -= 1;
+      return { results: [], has_more: false };
+    });
+
+    const notion = {
+      databases: { query },
+      pages: { create: vi.fn().mockResolvedValue({ id: 's1' }), update: vi.fn() },
+    } as unknown as Client;
+
+    await checkRepliesAndFollowUps({
+      notion,
+      jobsDbId: 'jobs-db',
+      telegramToken: 'tok',
+      telegramChatId: '123',
+      gmailAuth: { clientId: 'c', clientSecret: 's', refreshToken: 'r' },
+    });
+
+    await sendDailySummaryIfDue({
+      notion,
+      jobsDbId: 'jobs-db',
+      stateDbId: 'state-db',
+      telegramToken: 'tok',
+      telegramChatId: '123',
+      timezone: 'Asia/Kolkata',
+      now: new Date('2026-12-15T01:30:00.000Z'),
+    });
+
+    expect(maxInFlight).toBe(1);
+    expect(query).toHaveBeenCalledTimes(10); // 2 in replies + 1 getState + 6 in summary + 1 setState
+  });
 });

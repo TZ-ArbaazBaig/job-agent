@@ -83,21 +83,30 @@ describe('preFilterJob', () => {
 });
 
 describe('Gemini wrapper generateJsonWithRetry', () => {
-  it('retries on 429 and parses fenced JSON', async () => {
+  it('retries on 429 with jitter and parses fenced JSON', async () => {
     const caller = vi
       .fn()
       .mockRejectedValueOnce(new Error('429 Too Many Requests'))
       .mockResolvedValueOnce('```json\n{"ok":true}\n```');
+    const sleepCalls: number[] = [];
 
     const result = await generateJsonWithRetry(
       caller,
       'test',
       z.object({ ok: z.boolean() }),
-      { maxRetries: 2, baseDelayMs: 1, sleep: async () => {} }
+      {
+        maxRetries: 2,
+        baseDelayMs: 100,
+        random: () => 0.5,
+        sleep: async (ms) => {
+          sleepCalls.push(ms);
+        },
+      }
     );
 
     expect(result).toEqual({ ok: true });
     expect(caller).toHaveBeenCalledTimes(2);
+    expect(sleepCalls).toEqual([350]); // 100 * 2^0 + floor(0.5 * 500)
   });
 });
 

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Client } from '@notionhq/client';
 import type { PageObjectResponse } from '@notionhq/client/build/src/api-endpoints.js';
 import { loadConfig } from '../src/config.js';
+import { wrapNotionClient } from '../src/notion/client.js';
 import {
   createJob,
   findByShortId,
@@ -290,5 +291,66 @@ describe('Notion jobsRepo & stateRepo', () => {
 
     await saveJdToPageBody(mockClient, 'page-1', '');
     expect(append).not.toHaveBeenCalled();
+  });
+
+  it('retries Notion 429 errors respecting Retry-After and bounds retries', async () => {
+    const sleepCalls: number[] = [];
+    const query = vi
+      .fn()
+      .mockRejectedValueOnce({
+        status: 429,
+        code: 'rate_limited',
+        message: 'You have been rate limited.',
+        headers: { 'retry-after': '2' },
+      })
+      .mockResolvedValueOnce({ results: [], has_more: false });
+
+    const client = wrapNotionClient(
+      {
+        databases: { query },
+        pages: { create: vi.fn(), update: vi.fn() },
+        blocks: { children: { append: vi.fn(), list: vi.fn() } },
+      } as unknown as Client,
+      {
+        minIntervalMs: 0,
+        maxRetries: 2,
+        baseDelayMs: 100,
+        random: () => 0.5,
+        sleep: async (ms) => {
+          sleepCalls.push(ms);
+        },
+      }
+    );
+
+    const found = await findByShortId(client, 'jobs-db', 'abc');
+    expect(found).toBeNull();
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(sleepCalls[0]).toBeGreaterThanOrEqual(2000);
+
+    // Bounded retries: fails after maxRetries + 1 attempts (no infinite loop)
+    const always429 = vi.fn().mockRejectedValue({
+      status: 429,
+      code: 'rate_limited',
+      message: 'You have been rate limited.',
+    });
+    const boundedClient = wrapNotionClient(
+      {
+        databases: { query: always429 },
+        pages: { create: vi.fn(), update: vi.fn() },
+        blocks: { children: { append: vi.fn(), list: vi.fn() } },
+      } as unknown as Client,
+      {
+        minIntervalMs: 0,
+        maxRetries: 2,
+        baseDelayMs: 10,
+        random: () => 0,
+        sleep: async () => {},
+      }
+    );
+
+    await expect(findByShortId(boundedClient, 'jobs-db', 'abc')).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(always429).toHaveBeenCalledTimes(3);
   });
 });

@@ -6,6 +6,7 @@ export interface GeminiCallOptions {
   maxRetries?: number;
   baseDelayMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  random?: () => number;
 }
 
 export type GeminiRawCaller = (prompt: string) => Promise<string>;
@@ -71,6 +72,7 @@ export async function generateJsonWithRetry<T>(
   const maxRetries = options.maxRetries ?? 2;
   const baseDelayMs = options.baseDelayMs ?? 1000;
   const sleep = options.sleep ?? defaultSleep;
+  const random = options.random ?? Math.random;
 
   let lastError: unknown;
 
@@ -99,7 +101,8 @@ export async function generateJsonWithRetry<T>(
         throw err;
       }
 
-      const delay = baseDelayMs * Math.pow(2, attempt);
+      const jitter = Math.floor(random() * 500);
+      const delay = baseDelayMs * Math.pow(2, attempt) + jitter;
       await sleep(delay);
     }
   }

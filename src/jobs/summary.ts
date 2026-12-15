@@ -60,15 +60,12 @@ export async function sendDailySummaryIfDue(
     .toISOString()
     .slice(0, 10);
 
-  const [newJobs, notifiedJobs, appliedEmail, appliedPortal, replied, interviews] =
-    await Promise.all([
-      listByStatus(deps.notion, deps.jobsDbId, 'New'),
-      listByStatus(deps.notion, deps.jobsDbId, 'Notified'),
-      listByStatus(deps.notion, deps.jobsDbId, 'Applied (Email)'),
-      listByStatus(deps.notion, deps.jobsDbId, 'Applied (Portal)'),
-      listByStatus(deps.notion, deps.jobsDbId, 'Replied'),
-      listByStatus(deps.notion, deps.jobsDbId, 'Interview'),
-    ]);
+  const newJobs = await listByStatus(deps.notion, deps.jobsDbId, 'New');
+  const notifiedJobs = await listByStatus(deps.notion, deps.jobsDbId, 'Notified');
+  const appliedEmail = await listByStatus(deps.notion, deps.jobsDbId, 'Applied (Email)');
+  const appliedPortal = await listByStatus(deps.notion, deps.jobsDbId, 'Applied (Portal)');
+  const replied = await listByStatus(deps.notion, deps.jobsDbId, 'Replied');
+  const interviews = await listByStatus(deps.notion, deps.jobsDbId, 'Interview');
 
   const allApplied = [...appliedEmail, ...appliedPortal];
   const appliedYesterday = allApplied.filter(

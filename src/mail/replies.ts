@@ -53,10 +53,12 @@ export async function reconcilePendingSends(
   const now = deps.now ?? new Date();
   const reconcile = deps.reconcileFn ?? reconcileUncertainSend;
 
-  const [uncertain, sending] = await Promise.all([
-    listByStatus(deps.notion, deps.jobsDbId, 'Send Uncertain'),
-    listByStatus(deps.notion, deps.jobsDbId, 'Sending'),
-  ]);
+  const uncertain = await listByStatus(
+    deps.notion,
+    deps.jobsDbId,
+    'Send Uncertain'
+  );
+  const sending = await listByStatus(deps.notion, deps.jobsDbId, 'Sending');
 
   const staleSending = sending.filter((job) => {
     if (!job.sendAttemptedAt) return true;
@@ -157,10 +159,16 @@ export async function checkRepliesAndFollowUps(
   const todayIso = now.toISOString().slice(0, 10);
   const findReply = deps.findReplyFn ?? defaultFindReply;
 
-  const [emailApplied, portalApplied] = await Promise.all([
-    listByStatus(deps.notion, deps.jobsDbId, 'Applied (Email)'),
-    listByStatus(deps.notion, deps.jobsDbId, 'Applied (Portal)'),
-  ]);
+  const emailApplied = await listByStatus(
+    deps.notion,
+    deps.jobsDbId,
+    'Applied (Email)'
+  );
+  const portalApplied = await listByStatus(
+    deps.notion,
+    deps.jobsDbId,
+    'Applied (Portal)'
+  );
 
   let replies = 0;
   let noResponse = 0;
