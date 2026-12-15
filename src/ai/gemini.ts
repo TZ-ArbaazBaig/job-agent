@@ -43,7 +43,7 @@ export function parseStrictJson<T>(
  */
 export function createGeminiCaller(
   apiKey: string,
-  modelName = 'gemini-2.5-flash'
+  modelName = 'gemini-3.5-flash-lite'
 ): GeminiRawCaller {
   const genAI = new GoogleGenerativeAI(apiKey);
   const model = genAI.getGenerativeModel({

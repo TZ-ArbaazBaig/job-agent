@@ -46,7 +46,7 @@ const baseSchema = z.object({
   GOOGLE_REFRESH_TOKEN: optionalNonEmpty,
 
   GEMINI_API_KEY: optionalNonEmpty,
-  GEMINI_MODEL: optionalNonEmpty.default('gemini-2.5-flash'),
+  GEMINI_MODEL: optionalNonEmpty.default('gemini-3.5-flash-lite'),
   ADZUNA_APP_ID: optionalNonEmpty,
   ADZUNA_APP_KEY: optionalNonEmpty,
   JOOBLE_API_KEY: optionalNonEmpty,

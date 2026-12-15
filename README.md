@@ -28,7 +28,7 @@ Add these **Repository Secrets**:
 - Optional (Adzuna is disabled by default in `data/search_config.json` via `"enableAdzuna": false` for free-first sourcing): `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`
 
 Add these **Repository Variables** (`vars`):
-- `GEMINI_MODEL` (e.g. `gemini-2.5-flash`)
+- `GEMINI_MODEL` (e.g. `gemini-3.5-flash-lite`)
 - `MIN_SCORE` (`70`), `MAX_LEARNING_SKILLS` (`3`), `MAX_TAILOR_PER_RUN` (`8`), `DAILY_SEND_CAP` (`15`), `DEDUPE_WINDOW_DAYS` (`90`)
 
 `scheduled.yml` runs 5 times/day during daytime IST (`06:00, 10:00, 14:00, 18:00, 21:00 IST`) and caches both `node_modules` and Tectonic (`~/.cache/Tectonic`, `~/.local/bin/tectonic`).

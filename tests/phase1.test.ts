@@ -138,6 +138,15 @@ describe('config validation', () => {
     expect(cfg.MIN_SCORE).toBe(70);
     expect(cfg.DEDUPE_WINDOW_DAYS).toBe(90);
     expect(cfg.TIMEZONE).toBe('Asia/Kolkata');
+    expect(cfg.GEMINI_MODEL).toBe('gemini-3.5-flash-lite');
+
+    const overridden = loadConfig('phase1', {
+      NOTION_TOKEN: 'ntn_test',
+      NOTION_JOBS_DB_ID: 'jobs-1',
+      NOTION_STATE_DB_ID: 'state-1',
+      GEMINI_MODEL: 'gemini-custom-model',
+    });
+    expect(overridden.GEMINI_MODEL).toBe('gemini-custom-model');
   });
 
   it('fails fast when required Notion keys are missing', () => {
