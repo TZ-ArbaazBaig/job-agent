@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@notionhq/client';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import webhookHandler from '../api/telegram.js';
+import { loadConfig } from '../src/config.js';
 import { acquireLock } from '../src/locks/redisLock.js';
 import { buildRawMimeEmail } from '../src/mail/send.js';
 import {
@@ -362,5 +363,21 @@ describe('api/telegram.ts webhook security', () => {
 
     await webhookHandler(req, res);
     expect(status).toHaveBeenCalledWith(401);
+  });
+
+  it('accepts DISPATCH_TOKEN and REPO in webhook config', () => {
+    const cfg = loadConfig('webhook', {
+      NOTION_TOKEN: 'ntn_test',
+      NOTION_JOBS_DB_ID: 'jobs',
+      NOTION_STATE_DB_ID: 'state',
+      TELEGRAM_BOT_TOKEN: 'tg',
+      TELEGRAM_CHAT_ID: '8474045449',
+      TELEGRAM_WEBHOOK_SECRET: 'super-secret',
+      DISPATCH_TOKEN: 'pat_123',
+      REPO: 'owner/job-agent',
+    });
+
+    expect(cfg.DISPATCH_TOKEN).toBe('pat_123');
+    expect(cfg.REPO).toBe('owner/job-agent');
   });
 });

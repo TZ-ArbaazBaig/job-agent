@@ -37,7 +37,7 @@ Add these **Repository Variables** (`vars`):
 
 1. Deploy this repo to Vercel (Hobby free tier).
 2. Add the webhook environment variables in Vercel:
-   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET`, `NOTION_TOKEN`, `NOTION_JOBS_DB_ID`, `NOTION_STATE_DB_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `GITHUB_DISPATCH_TOKEN`, `GITHUB_REPO`, `DAILY_SEND_CAP`, `DRY_RUN`.
+   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET`, `NOTION_TOKEN`, `NOTION_JOBS_DB_ID`, `NOTION_STATE_DB_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `DISPATCH_TOKEN` (or `GITHUB_DISPATCH_TOKEN`), `REPO` (or `GITHUB_REPO`), `DAILY_SEND_CAP`, `DRY_RUN`.
 3. Register the Telegram webhook once (do **not** use `getUpdates` after this):
    ```bash
    curl "https://api.telegram.org/bot<TOKEN>/setWebhook" \

@@ -64,8 +64,8 @@ export default async function handler(
       googleClientId: cfg.GOOGLE_CLIENT_ID ?? '',
       googleClientSecret: cfg.GOOGLE_CLIENT_SECRET ?? '',
       googleRefreshToken: cfg.GOOGLE_REFRESH_TOKEN ?? '',
-      githubDispatchToken: cfg.GITHUB_DISPATCH_TOKEN!,
-      githubRepo: cfg.GITHUB_REPO!,
+      githubDispatchToken: (cfg.DISPATCH_TOKEN ?? cfg.GITHUB_DISPATCH_TOKEN)!,
+      githubRepo: (cfg.REPO ?? cfg.GITHUB_REPO)!,
       dailySendCap: cfg.DAILY_SEND_CAP,
       dryRun: cfg.DRY_RUN,
       redis: {

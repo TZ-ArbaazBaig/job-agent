@@ -53,7 +53,9 @@ const baseSchema = z.object({
 
   UPSTASH_REDIS_REST_URL: optionalNonEmpty,
   UPSTASH_REDIS_REST_TOKEN: optionalNonEmpty,
+  DISPATCH_TOKEN: optionalNonEmpty,
   GITHUB_DISPATCH_TOKEN: optionalNonEmpty,
+  REPO: optionalNonEmpty,
   GITHUB_REPO: optionalNonEmpty,
 
   MIN_SCORE: envInt(70, 0),
@@ -108,10 +110,14 @@ export function loadConfig(
       'TELEGRAM_BOT_TOKEN',
       'TELEGRAM_CHAT_ID',
       'TELEGRAM_WEBHOOK_SECRET',
-      'GITHUB_DISPATCH_TOKEN',
-      'GITHUB_REPO',
     ] as const) {
       if (!cfg[key]) missing.push(key);
+    }
+    if (!cfg.DISPATCH_TOKEN && !cfg.GITHUB_DISPATCH_TOKEN) {
+      missing.push('DISPATCH_TOKEN (or GITHUB_DISPATCH_TOKEN)');
+    }
+    if (!cfg.REPO && !cfg.GITHUB_REPO) {
+      missing.push('REPO (or GITHUB_REPO)');
     }
   }
 
