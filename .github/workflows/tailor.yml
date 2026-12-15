@@ -1,0 +1,49 @@
+name: tailor
+
+on:
+  workflow_dispatch:
+    inputs:
+      shortId:
+        description: Job short ID
+        required: true
+        type: string
+      mode:
+        description: tailor or no_learning
+        required: true
+        type: choice
+        options: [tailor, no_learning]
+
+concurrency:
+  group: tailor-${{ inputs.shortId }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/Tectonic
+            ~/.local/bin/tectonic
+          key: tectonic-${{ runner.os }}-v1
+      - name: Install Tectonic if needed
+        run: bash ./scripts/install-tectonic.sh
+      - run: npm ci
+      - run: npm run tailor -- "${{ inputs.shortId }}" "${{ inputs.mode }}"
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_JOBS_DB_ID: ${{ secrets.NOTION_JOBS_DB_ID }}
+          NOTION_STATE_DB_ID: ${{ secrets.NOTION_STATE_DB_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          MAX_LEARNING_SKILLS: ${{ vars.MAX_LEARNING_SKILLS }}
+          TIMEZONE: Asia/Kolkata

@@ -1,0 +1,44 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=0.5in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\setlist[itemize]{leftmargin=1.2em, itemsep=1pt, topsep=2pt, parsep=0pt}
+
+\newcommand{\sectionheader}[1]{%
+  \vspace{6pt}
+  {\large\bfseries #1}\par
+  \vspace{-4pt}
+  \rule{\linewidth}{0.5pt}\par
+  \vspace{2pt}
+}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries {{NAME}}}\\[2pt]
+  {\small {{HEADLINE}}}\\[2pt]
+  {\small {{CONTACT}}}
+\end{center}
+
+\sectionheader{Profile}
+{{SUMMARY}}
+
+\sectionheader{Experience}
+{{EXPERIENCE}}
+
+\sectionheader{Projects}
+{{PROJECTS}}
+
+\sectionheader{Education}
+{{EDUCATION}}
+
+\sectionheader{Skills}
+\textbf{Core:} {{SKILLS}}
+{{LEARNING}}
+
+\end{document}

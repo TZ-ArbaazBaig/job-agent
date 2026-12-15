@@ -1,0 +1,159 @@
+{
+  "name": "Arbaaz Baig A",
+  "headline": "Software Engineer · Full Stack Developer | React.js · Node.js · Flutter",
+  "contact": {
+    "email": "arbaazbaig98@gmail.com",
+    "phone": "8610255639",
+    "location": "Chennai, Tamil Nadu",
+    "links": []
+  },
+  "summaries": [
+    {
+      "id": "sum_fullstack",
+      "text": "Software Engineer with experience building enterprise web, mobile, and full-stack applications using React.js, TypeScript, Node.js, Express.js, Flutter, and MongoDB. Experienced in microservice-based applications, REST APIs, Docker, Git workflows, API integration, debugging, and delivering business-critical features."
+    },
+    {
+      "id": "sum_mobile",
+      "text": "Mobile and Full Stack Developer experienced in building production cross-platform applications with Flutter, Dart, React.js, Firebase, and REST APIs. Skilled in Clean Architecture, Provider, OTP/JWT authentication, and scalable backend integrations."
+    }
+  ],
+  "skills": {
+    "core": [
+      "React.js",
+      "TypeScript",
+      "Flutter",
+      "Dart",
+      "Node.js",
+      "Express.js",
+      "Java",
+      "REST APIs",
+      "Microservices",
+      "MongoDB",
+      "MySQL",
+      "Firebase",
+      "Firestore",
+      "Docker",
+      "Git",
+      "GitHub",
+      "Postman",
+      "FVM",
+      "Gemini API",
+      "Groq",
+      "Pinecone",
+      "RAG",
+      "Clean Architecture",
+      "Repository Pattern",
+      "JWT Authentication"
+    ],
+    "learning": [
+      { "name": "Redis", "label": "Learning" },
+      { "name": "GraphQL", "label": "Familiar with" }
+    ]
+  },
+  "experience": [
+    {
+      "company": "Ladera Technology",
+      "role": "Software Engineer — Full Stack Applications",
+      "dates": "Aug 2026 – Present",
+      "bullets": [
+        {
+          "id": "ladera_b1",
+          "text": "Develop and maintain enterprise applications using React.js, TypeScript, Node.js, Express.js, and MongoDB",
+          "tags": ["react", "typescript", "node", "express", "mongodb"]
+        },
+        {
+          "id": "ladera_b2",
+          "text": "Work across multiple microservices including User, Job, Project, Billing, and Report Services",
+          "tags": ["microservices", "backend", "node"]
+        },
+        {
+          "id": "ladera_b3",
+          "text": "Develop features across Finance, Expenses, Invoicing, Timesheets, Project Allocation, Customer Management, and Reporting modules",
+          "tags": ["fullstack", "react", "node"]
+        },
+        {
+          "id": "ladera_b4",
+          "text": "Build and integrate REST APIs, reusable frontend components, repositories, filters, tables, and business workflows",
+          "tags": ["rest", "react", "typescript", "repository"]
+        },
+        {
+          "id": "ladera_b5",
+          "text": "Debug issues across frontend, backend, database, and Docker environments; follow Git workflows including rebasing, conflict resolution, and feature-based development",
+          "tags": ["docker", "git", "debugging"]
+        }
+      ]
+    },
+    {
+      "company": "ThetaZero Pvt Ltd",
+      "role": "Software Developer — Mobile & Full Stack Applications",
+      "dates": "Feb 2025 – Apr 2026",
+      "bullets": [
+        {
+          "id": "theta_b1",
+          "text": "Developed production applications using Flutter, Dart, React.js, Firebase, and REST APIs",
+          "tags": ["flutter", "dart", "react", "firebase", "rest"]
+        },
+        {
+          "id": "theta_b2",
+          "text": "Implemented OTP authentication, multi-role access, and JWT-based authentication workflows",
+          "tags": ["jwt", "auth", "security"]
+        },
+        {
+          "id": "theta_b3",
+          "text": "Integrated Firebase Authentication, Firestore, Google Maps SDK, and location-based features",
+          "tags": ["firebase", "firestore", "flutter"]
+        },
+        {
+          "id": "theta_b4",
+          "text": "Applied Clean Architecture and Provider for maintainable Flutter applications",
+          "tags": ["flutter", "clean architecture"]
+        }
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": "proj_interviewprep",
+      "name": "InterviewPrep AI",
+      "stack": "React.js · Node.js · Express.js · MongoDB · Pinecone · Groq · Clerk",
+      "bullets": [
+        {
+          "id": "proj_ip_b1",
+          "text": "Built an AI-powered interview preparation platform using the MERN stack with Clerk authentication",
+          "tags": ["react", "node", "express", "mongodb", "ai"]
+        },
+        {
+          "id": "proj_ip_b2",
+          "text": "Implemented RAG using Pinecone vector search and integrated Groq APIs for AI-generated questions and answer evaluation",
+          "tags": ["rag", "pinecone", "groq", "ai"]
+        }
+      ]
+    },
+    {
+      "id": "proj_slayergemini",
+      "name": "Slayer Gemini AI",
+      "stack": "Flutter · Dart · Gemini API",
+      "bullets": [
+        {
+          "id": "proj_sg_b1",
+          "text": "Built a cross-platform AI mobile application using Flutter and integrated Google Gemini APIs",
+          "tags": ["flutter", "dart", "gemini", "ai"]
+        }
+      ]
+    }
+  ],
+  "education": [
+    {
+      "degree": "Master of Computer Applications",
+      "institution": "B.S. Abdur Rahman Crescent Institute of Science & Technology",
+      "dates": "2022 – 2024",
+      "score": "82%"
+    },
+    {
+      "degree": "Bachelor of Computer Applications",
+      "institution": "The New College",
+      "dates": "2019 – 2022",
+      "score": "78.89%"
+    }
+  ]
+}

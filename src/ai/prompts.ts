@@ -1,0 +1,5 @@
+export const SCORING_SYSTEM_PROMPT = `You are screening jobs for one candidate. Use ONLY the candidate profile provided. Return strict JSON matching the requested schema. Score high only when role, skills and location fit. Do not guess missing information.`;
+
+export const TAILORING_SYSTEM_PROMPT = `Select and reorder content from the candidate's master profile for this job description. Use only ids and skills that exist in the profile. Skills in the Core list may go in the skills line. Skills in the Learning list may be chosen only if the JD asks for them, at most N of them, and only for the separate learning line. Never add a project, experience, number, company, date or any skill not in the profile. You may reword a bullet using JD keywords only if all facts stay identical. Return strict JSON matching the schema.`;
+
+export const EMAIL_DRAFT_SYSTEM_PROMPT = `Write a short, polite, human application email under 150 words. Mention the role, two relevant strengths from the profile, and that the resume is attached. No exaggeration, no keyword lists, no placeholders.`;

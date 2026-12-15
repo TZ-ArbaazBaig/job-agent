@@ -1,0 +1,36 @@
+{
+  "name": "job-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Free-tier semi-automatic job automation agent",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "tailor": "tsx src/tailorRun.ts",
+    "backfill": "tsx src/jobs/backfill.ts gmail",
+    "import-csv": "tsx src/jobs/backfill.ts csv",
+    "phase2:test-card": "tsx src/telegram/phase2Check.ts",
+    "build": "tsc --noEmit",
+    "lint": "eslint src tests",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.24.1",
+    "@notionhq/client": "^2.3.0",
+    "@vercel/node": "^41.0.0",
+    "cheerio": "^1.2.0",
+    "dotenv": "^16.4.7",
+    "googleapis": "^191.0.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "@types/node": "^22.13.10",
+    "eslint": "^9.22.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1",
+    "vitest": "^3.0.8"
+  }
+}

@@ -1,0 +1,53 @@
+name: scheduled
+
+on:
+  schedule:
+    # 06:00, 10:00, 14:00, 18:00 and 21:00 Asia/Kolkata (UTC times).
+    - cron: "30 0,4,8,12,15 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: scheduled
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/Tectonic
+            ~/.local/bin/tectonic
+          key: tectonic-${{ runner.os }}-v1
+      - name: Install Tectonic if needed
+        run: bash ./scripts/install-tectonic.sh
+      - run: npm ci
+      - run: npm start
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_JOBS_DB_ID: ${{ secrets.NOTION_JOBS_DB_ID }}
+          NOTION_STATE_DB_ID: ${{ secrets.NOTION_STATE_DB_ID }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+          JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
+          MIN_SCORE: ${{ vars.MIN_SCORE }}
+          MAX_LEARNING_SKILLS: ${{ vars.MAX_LEARNING_SKILLS }}
+          MAX_TAILOR_PER_RUN: ${{ vars.MAX_TAILOR_PER_RUN }}
+          DAILY_SEND_CAP: ${{ vars.DAILY_SEND_CAP }}
+          DEDUPE_WINDOW_DAYS: ${{ vars.DEDUPE_WINDOW_DAYS }}
+          TIMEZONE: Asia/Kolkata
+          DRY_RUN: "true"

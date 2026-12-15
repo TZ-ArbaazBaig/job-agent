@@ -1,0 +1,366 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Client } from '@notionhq/client';
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import webhookHandler from '../api/telegram.js';
+import { acquireLock } from '../src/locks/redisLock.js';
+import { buildRawMimeEmail } from '../src/mail/send.js';
+import {
+  handleTelegramUpdate,
+  type HandlerDeps,
+  type TelegramUpdate,
+} from '../src/telegram/handlers.js';
+import type { Job } from '../src/types.js';
+
+function makeJob(overrides: Partial<Job> = {}): Job {
+  return {
+    id: 'k'.repeat(40),
+    shortId: 'k'.repeat(12),
+    canonicalUrl: 'https://example.com/job/1',
+    title: 'Full Stack Developer',
+    company: 'Acme',
+    location: 'Chennai',
+    source: 'adzuna',
+    url: 'https://example.com/job/1',
+    description: 'React + Node.js JD',
+    recruiterEmail: 'hr@acme.test',
+    score: 88,
+    scoreReason: 'Strong fit',
+    status: 'Notified',
+    sendAttemptedAt: null,
+    learningUsed: [],
+    resumeFileId: 'tg_pdf_123',
+    resumeFileName: 'Arbaaz_Acme_2026-12-15.pdf',
+    emailSubject: 'Application for Full Stack Developer',
+    emailBody: 'Hi team, resume attached.',
+    notionPageId: 'page-1',
+    ...overrides,
+  };
+}
+
+function makeNotionMock(job: Job | null, waitingJd = '') {
+  const update = vi.fn().mockResolvedValue({});
+  const create = vi.fn().mockResolvedValue({ id: 'state-row' });
+  const append = vi.fn().mockResolvedValue({});
+  const query = vi.fn().mockImplementation(async (args: { database_id: string; filter?: { property?: string } }) => {
+    if (args.database_id === 'state-db') {
+      const prop = args.filter?.property;
+      if (prop === 'Key') {
+        // Return waiting_jd or sends_today
+        return {
+          results: waitingJd
+            ? [
+                {
+                  object: 'page',
+                  id: 'state-1',
+                  properties: {
+                    Value: {
+                      type: 'rich_text',
+                      rich_text: [{ plain_text: waitingJd }],
+                    },
+                  },
+                },
+              ]
+            : [],
+        };
+      }
+      return { results: [] };
+    }
+
+    if (!job) return { results: [] };
+    return {
+      results: [
+        {
+          object: 'page',
+          id: job.notionPageId ?? 'page-1',
+          properties: {
+            'Job Title': { type: 'title', title: [{ plain_text: job.title }] },
+            Company: { type: 'rich_text', rich_text: [{ plain_text: job.company }] },
+            Location: { type: 'rich_text', rich_text: [{ plain_text: job.location }] },
+            Source: { type: 'select', select: { name: job.source } },
+            Link: { type: 'url', url: job.canonicalUrl },
+            'Match Score': { type: 'number', number: job.score },
+            'Score Reason': { type: 'rich_text', rich_text: [{ plain_text: job.scoreReason ?? '' }] },
+            Status: { type: 'select', select: { name: job.status } },
+            'Applied Date': { type: 'date', date: null },
+            'Follow-up Date': { type: 'date', date: null },
+            'Send Attempted At': { type: 'date', date: job.sendAttemptedAt ? { start: job.sendAttemptedAt } : null },
+            'Recruiter Email': { type: 'email', email: job.recruiterEmail },
+            'Resume File Name': { type: 'rich_text', rich_text: job.resumeFileName ? [{ plain_text: job.resumeFileName }] : [] },
+            'Resume File ID': { type: 'rich_text', rich_text: job.resumeFileId ? [{ plain_text: job.resumeFileId }] : [] },
+            'Learning Skills Used': { type: 'rich_text', rich_text: [] },
+            'Email Subject': { type: 'rich_text', rich_text: job.emailSubject ? [{ plain_text: job.emailSubject }] : [] },
+            'Email Body': { type: 'rich_text', rich_text: job.emailBody ? [{ plain_text: job.emailBody }] : [] },
+            'Job ID': { type: 'rich_text', rich_text: [{ plain_text: job.id }] },
+            'Short ID': { type: 'rich_text', rich_text: [{ plain_text: job.shortId }] },
+            Notes: { type: 'rich_text', rich_text: [] },
+          },
+        },
+      ],
+    };
+  });
+
+  return {
+    client: {
+      databases: { query },
+      pages: { update, create },
+      blocks: { children: { append } },
+    } as unknown as Client,
+    update,
+    create,
+    append,
+  };
+}
+
+function makeDeps(
+  notion: Client,
+  overrides: Partial<HandlerDeps> = {}
+): HandlerDeps {
+  return {
+    notion,
+    jobsDbId: 'jobs-db',
+    stateDbId: 'state-db',
+    telegramToken: 'tg-tok',
+    telegramChatId: '8474045449',
+    googleClientId: 'gcid',
+    googleClientSecret: 'gcsec',
+    googleRefreshToken: 'grtok',
+    githubDispatchToken: 'ghpat',
+    githubRepo: 'owner/job-agent',
+    dailySendCap: 15,
+    dryRun: false,
+    ...overrides,
+  };
+}
+
+describe('locks/redisLock.ts & mail/send.ts', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('acquires atomic Upstash lock once and rejects duplicate lock', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ result: 'OK' }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ result: null }) })
+    );
+
+    const first = await acquireLock('tg:update:1', 300, {
+      url: 'https://redis.upstash.io',
+      token: 'tok',
+    });
+    const second = await acquireLock('tg:update:1', 300, {
+      url: 'https://redis.upstash.io',
+      token: 'tok',
+    });
+
+    expect(first).toBe(true);
+    expect(second).toBe(false);
+  });
+
+  it('includes X-Job-Agent-Id header in raw MIME email', () => {
+    const raw = buildRawMimeEmail({
+      to: 'hr@acme.test',
+      subject: 'Hello',
+      body: 'Body text',
+      attachmentBuffer: Buffer.from('pdf-bytes'),
+      attachmentName: 'resume.pdf',
+      jobAgentId: 'abc123def456',
+    });
+
+    const decoded = Buffer.from(raw, 'base64url').toString('utf8');
+    expect(decoded).toContain('X-Job-Agent-Id: abc123def456');
+    expect(decoded).toContain('filename="resume.pdf"');
+  });
+});
+
+describe('telegram/handlers.ts', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('handles skip and applied updates immediately', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, result: true }),
+      })
+    );
+
+    const job = makeJob();
+    const { client, update } = makeNotionMock(job);
+
+    await handleTelegramUpdate(
+      {
+        update_id: 1,
+        callback_query: {
+          id: 'cb1',
+          message: { message_id: 10, chat: { id: 8474045449 } },
+          data: `skip:${job.shortId}`,
+        },
+      },
+      makeDeps(client)
+    );
+
+    expect(update.mock.calls[0][0].properties.Status.select.name).toBe('Skipped');
+
+    await handleTelegramUpdate(
+      {
+        update_id: 2,
+        callback_query: {
+          id: 'cb2',
+          message: { message_id: 11, chat: { id: 8474045449 } },
+          data: `applied:${job.shortId}`,
+        },
+      },
+      makeDeps(client)
+    );
+
+    expect(update.mock.calls[1][0].properties.Status.select.name).toBe('Applied (Portal)');
+  });
+
+  it('marks Send Uncertain on timeout/5xx instead of resetting to Notified, and reconciles on retry', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes('/getFile')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              result: { file_path: 'docs/resume.pdf' },
+            }),
+          };
+        }
+        if (url.includes('/file/bot')) {
+          return {
+            ok: true,
+            status: 200,
+            arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, result: { message_id: 50 } }),
+        };
+      })
+    );
+
+    const job = makeJob();
+    const { client, update } = makeNotionMock(job);
+    const timeoutSend = vi.fn().mockRejectedValue(new Error('ETIMEDOUT'));
+
+    await handleTelegramUpdate(
+      {
+        update_id: 3,
+        callback_query: {
+          id: 'cb3',
+          message: { message_id: 12, chat: { id: 8474045449 } },
+          data: `send:${job.shortId}`,
+        },
+      },
+      makeDeps(client, { sendGmailFn: timeoutSend })
+    );
+
+    const lastStatus =
+      update.mock.calls[update.mock.calls.length - 1][0].properties.Status.select.name;
+    expect(lastStatus).toBe('Send Uncertain');
+
+    // Now simulate Send Uncertain reconciliation finding the message in Sent
+    const uncertainMock = makeNotionMock(makeJob({ status: 'Send Uncertain' }));
+    const reconcileFn = vi.fn().mockResolvedValue('sent');
+    const sendGmailFn = vi.fn();
+
+    await handleTelegramUpdate(
+      {
+        update_id: 4,
+        callback_query: {
+          id: 'cb4',
+          message: { message_id: 12, chat: { id: 8474045449 } },
+          data: `send:${job.shortId}`,
+        },
+      },
+      makeDeps(uncertainMock.client, { reconcileFn, sendGmailFn })
+    );
+
+    expect(sendGmailFn).not.toHaveBeenCalled();
+    expect(
+      uncertainMock.update.mock.calls[0][0].properties.Status.select.name
+    ).toBe('Applied (Email)');
+  });
+
+  it('ignores short/command messages when waiting_jd is set, and dispatches tailor on full JD', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, result: { message_id: 99 } }),
+      })
+    );
+
+    const job = makeJob();
+    const { client, append } = makeNotionMock(job, job.shortId);
+    const dispatchFn = vi.fn().mockResolvedValue(undefined);
+
+    // Short text -> ignored
+    await handleTelegramUpdate(
+      {
+        update_id: 5,
+        message: { message_id: 20, chat: { id: 8474045449 }, text: '/start' },
+      } as TelegramUpdate,
+      makeDeps(client, { dispatchFn })
+    );
+    expect(append).not.toHaveBeenCalled();
+    expect(dispatchFn).not.toHaveBeenCalled();
+
+    // Full JD (>= 100 chars) -> saved + dispatched
+    const fullJd = 'We are hiring a Full Stack Engineer with React.js, TypeScript, Node.js, and MongoDB experience. '.repeat(2);
+    await handleTelegramUpdate(
+      {
+        update_id: 6,
+        message: { message_id: 21, chat: { id: 8474045449 }, text: fullJd },
+      },
+      makeDeps(client, { dispatchFn })
+    );
+    expect(append).toHaveBeenCalledTimes(1);
+    expect(dispatchFn).toHaveBeenCalledWith(
+      expect.objectContaining({ shortId: job.shortId, mode: 'tailor' })
+    );
+  });
+});
+
+describe('api/telegram.ts webhook security', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('returns 401 when X-Telegram-Bot-Api-Secret-Token is invalid', async () => {
+    vi.stubEnv('NOTION_TOKEN', 'ntn_test');
+    vi.stubEnv('NOTION_JOBS_DB_ID', 'jobs');
+    vi.stubEnv('NOTION_STATE_DB_ID', 'state');
+    vi.stubEnv('TELEGRAM_BOT_TOKEN', 'tg');
+    vi.stubEnv('TELEGRAM_CHAT_ID', '8474045449');
+    vi.stubEnv('TELEGRAM_WEBHOOK_SECRET', 'super-secret');
+    vi.stubEnv('GITHUB_DISPATCH_TOKEN', 'gh');
+    vi.stubEnv('GITHUB_REPO', 'owner/job-agent');
+
+    const req = {
+      method: 'POST',
+      headers: { 'x-telegram-bot-api-secret-token': 'wrong-secret' },
+      body: {},
+    } as unknown as VercelRequest;
+
+    const json = vi.fn();
+    const status = vi.fn().mockReturnValue({ json });
+    const res = { status } as unknown as VercelResponse;
+
+    await webhookHandler(req, res);
+    expect(status).toHaveBeenCalledWith(401);
+  });
+});
