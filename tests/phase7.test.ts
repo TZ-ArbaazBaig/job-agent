@@ -295,6 +295,69 @@ describe('telegram/handlers.ts', () => {
     ).toBe('Applied (Email)');
   });
 
+  it('handles /start with empty and existing Notion waiting_jd state, /help, and unknown commands', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, result: { message_id: 101 } }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const job = makeJob();
+
+    // 1. /start with empty waiting_jd state
+    const emptyStateMock = makeNotionMock(job, '');
+    await handleTelegramUpdate(
+      {
+        update_id: 10,
+        message: { message_id: 30, chat: { id: 8474045449 }, text: '/start' },
+      },
+      makeDeps(emptyStateMock.client)
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const startBody = JSON.parse(fetchMock.mock.calls[0][1].body as string) as { text: string };
+    expect(startBody.text).toContain('Welcome to AI Job Agent!');
+    expect(startBody.text).toContain('Send /help to see available commands.');
+
+    // 2. /start with existing waiting_jd state
+    const existingStateMock = makeNotionMock(job, job.shortId);
+    await handleTelegramUpdate(
+      {
+        update_id: 11,
+        message: { message_id: 31, chat: { id: 8474045449 }, text: '/start' },
+      },
+      makeDeps(existingStateMock.client)
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const startBody2 = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { text: string };
+    expect(startBody2.text).toContain('Welcome to AI Job Agent!');
+
+    // 3. /help
+    await handleTelegramUpdate(
+      {
+        update_id: 12,
+        message: { message_id: 32, chat: { id: 8474045449 }, text: '/help' },
+      },
+      makeDeps(emptyStateMock.client)
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const helpBody = JSON.parse(fetchMock.mock.calls[2][1].body as string) as { text: string };
+    expect(helpBody.text).toContain('Available commands:');
+    expect(helpBody.text).toContain('Job card actions:');
+
+    // 4. Unknown command when waiting_jd is empty
+    await handleTelegramUpdate(
+      {
+        update_id: 13,
+        message: { message_id: 33, chat: { id: 8474045449 }, text: '/unknown' },
+      },
+      makeDeps(emptyStateMock.client)
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const unknownBody = JSON.parse(fetchMock.mock.calls[3][1].body as string) as { text: string };
+    expect(unknownBody.text).toContain('Unknown command.');
+  });
+
   it('ignores short/command messages when waiting_jd is set, and dispatches tailor on full JD', async () => {
     vi.stubGlobal(
       'fetch',
@@ -309,11 +372,11 @@ describe('telegram/handlers.ts', () => {
     const { client, append } = makeNotionMock(job, job.shortId);
     const dispatchFn = vi.fn().mockResolvedValue(undefined);
 
-    // Short text -> ignored
+    // Unknown command while waiting_jd is set -> ignored as JD
     await handleTelegramUpdate(
       {
         update_id: 5,
-        message: { message_id: 20, chat: { id: 8474045449 }, text: '/start' },
+        message: { message_id: 20, chat: { id: 8474045449 }, text: '/cancel' },
       } as TelegramUpdate,
       makeDeps(client, { dispatchFn })
     );

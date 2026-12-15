@@ -21,7 +21,18 @@ export default async function handler(
     return;
   }
 
-  const cfg = loadConfig('webhook');
+  let cfg;
+  try {
+    cfg = loadConfig('webhook');
+  } catch (err) {
+    console.error('[webhook] loadConfig("webhook") failed:', {
+      message: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : undefined,
+    });
+    res.status(500).json({ error: 'Server configuration error' });
+    return;
+  }
+
   const secretHeader = req.headers['x-telegram-bot-api-secret-token'];
   const incomingSecret = Array.isArray(secretHeader)
     ? secretHeader[0]
@@ -41,24 +52,24 @@ export default async function handler(
     return;
   }
 
-  if (typeof update.update_id === 'number') {
-    const acquired = await acquireLock(
-      `tg:update:${update.update_id}`,
-      300,
-      {
-        url: cfg.UPSTASH_REDIS_REST_URL,
-        token: cfg.UPSTASH_REDIS_REST_TOKEN,
-      }
-    );
-    if (!acquired) {
-      res.status(200).json({ ok: true, duplicate: true });
-      return;
-    }
-  }
-
-  const notion = createNotionClient(cfg.NOTION_TOKEN);
-
   try {
+    if (typeof update.update_id === 'number') {
+      const acquired = await acquireLock(
+        `tg:update:${update.update_id}`,
+        300,
+        {
+          url: cfg.UPSTASH_REDIS_REST_URL,
+          token: cfg.UPSTASH_REDIS_REST_TOKEN,
+        }
+      );
+      if (!acquired) {
+        res.status(200).json({ ok: true, duplicate: true });
+        return;
+      }
+    }
+
+    const notion = createNotionClient(cfg.NOTION_TOKEN);
+
     await handleTelegramUpdate(update, {
       notion,
       jobsDbId: cfg.NOTION_JOBS_DB_ID,
@@ -78,10 +89,10 @@ export default async function handler(
       },
     });
   } catch (err) {
-    console.error(
-      '[webhook] Handler error:',
-      err instanceof Error ? err.message : err
-    );
+    console.error('[webhook] Handler error:', {
+      message: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : undefined,
+    });
   }
 
   res.status(200).json({ ok: true });

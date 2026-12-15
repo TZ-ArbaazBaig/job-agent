@@ -392,12 +392,60 @@ export async function handleTelegramUpdate(
   const text = update.message?.text?.trim();
   if (!text) return;
 
+  const command = text.split(/\s+/)[0]?.split('@')[0]?.toLowerCase() ?? '';
+
+  if (command === '/start') {
+    await sendMessage(
+      deps.telegramToken,
+      deps.telegramChatId,
+      [
+        'Welcome to AI Job Agent!',
+        '',
+        'Your bot is online and ready.',
+        '',
+        "I'll help you discover relevant jobs, evaluate matches, and manage your job applications.",
+        '',
+        'Send /help to see available commands.',
+      ].join('\n')
+    );
+    return;
+  }
+
+  if (command === '/help') {
+    await sendMessage(
+      deps.telegramToken,
+      deps.telegramChatId,
+      [
+        'Available commands:',
+        '/start - Check bot status',
+        '/help - Show this help message',
+        '',
+        'Job card actions:',
+        '- Send: Email your tailored PDF resume (when recruiter email & PDF exist)',
+        '- Tailor: Paste a job description to generate a tailored PDF resume',
+        '- Remove learning skills: Rebuild PDF without learning skills',
+        '- Applied: Mark job as Applied (Portal)',
+        '- Skip: Mark job as Skipped',
+      ].join('\n')
+    );
+    return;
+  }
+
   const waitingShortId = await getState(
     deps.notion,
     deps.stateDbId,
     'waiting_jd'
   );
-  if (!waitingShortId) return;
+  if (!waitingShortId) {
+    if (text.startsWith('/')) {
+      await sendMessage(
+        deps.telegramToken,
+        deps.telegramChatId,
+        'Unknown command. Send /help to see available commands.'
+      );
+    }
+    return;
+  }
 
   if (text.startsWith('/') || text.length < 100) {
     await sendMessage(
