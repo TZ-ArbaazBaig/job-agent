@@ -29,6 +29,19 @@ jobs:
       - name: Install Tectonic if needed
         run: bash ./scripts/install-tectonic.sh
       - run: npm ci
+      - name: Check Notion secret availability
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_JOBS_DB_ID: ${{ secrets.NOTION_JOBS_DB_ID }}
+          NOTION_STATE_DB_ID: ${{ secrets.NOTION_STATE_DB_ID }}
+        run: |
+          for var in NOTION_TOKEN NOTION_JOBS_DB_ID NOTION_STATE_DB_ID; do
+            if [ -n "${!var}" ]; then
+              echo "$var=SET"
+            else
+              echo "$var=MISSING"
+            fi
+          done
       - run: npm start
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
