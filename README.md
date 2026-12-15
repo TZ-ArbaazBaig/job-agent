@@ -13,7 +13,7 @@ See [`SPEC.md`](./SPEC.md) for the full architecture and rules.
 2. Copy `.env.example` to `.env` and fill in your credentials (never commit `.env`).
 3. Verify build, lint, and tests:
    ```bash
-   npm run build
+   npm run typecheck
    npm run lint
    npm test
    ```
