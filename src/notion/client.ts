@@ -58,9 +58,9 @@ export function parseRetryAfterMs(err: unknown): number | null {
  * and retries HTTP 429/5xx with bounded exponential backoff + jitter and Retry-After support.
  */
 export function createNotionExecutor(options: NotionRateLimitOptions = {}) {
-  const minIntervalMs = options.minIntervalMs ?? 350;
-  const maxRetries = options.maxRetries ?? 4;
-  const baseDelayMs = options.baseDelayMs ?? 1000;
+  const minIntervalMs = options.minIntervalMs ?? 400;
+  const maxRetries = options.maxRetries ?? 5;
+  const baseDelayMs = options.baseDelayMs ?? 2000;
   const sleep = options.sleep ?? defaultSleep;
   const random = options.random ?? Math.random;
   const now = options.now ?? Date.now;
@@ -93,6 +93,21 @@ export function createNotionExecutor(options: NotionRateLimitOptions = {}) {
           const backoffMs = baseDelayMs * Math.pow(2, attempt) + jitterMs;
           const waitMs =
             retryAfterMs !== null ? Math.max(retryAfterMs, backoffMs) : backoffMs;
+
+          const errCode =
+            typeof (err as { code?: unknown }).code === 'string'
+              ? (err as { code: string }).code
+              : typeof (err as { status?: unknown }).status === 'number'
+                ? String((err as { status: number }).status)
+                : 'unknown';
+
+          console.warn('[notion] Retrying request after rate-limit/transient error', {
+            attempt: attempt + 1,
+            maxRetries,
+            waitMs,
+            retryAfterMs,
+            code: errCode,
+          });
 
           await sleep(waitMs);
         }

@@ -208,41 +208,20 @@ describe('pipeline fetchAndDedupeJobs', () => {
       url: 'https://jooble.org/jobs/old',
     });
 
-    const query = vi
-      .fn()
-      // First job (Full Stack Developer) -> not in Notion
-      .mockResolvedValueOnce({ results: [] })
-      // Second job (Existing Role) -> found in Notion
-      .mockResolvedValueOnce({
-        results: [
-          {
-            object: 'page',
-            id: 'existing-page',
-            properties: {
-              'Job Title': { type: 'title', title: [{ plain_text: 'Existing Role' }] },
-              Company: { type: 'rich_text', rich_text: [{ plain_text: 'OldCo' }] },
-              Location: { type: 'rich_text', rich_text: [{ plain_text: 'Remote' }] },
-              Source: { type: 'select', select: { name: 'jooble' } },
-              Link: { type: 'url', url: alreadyInNotion.canonicalUrl },
-              'Match Score': { type: 'number', number: 80 },
-              'Score Reason': { type: 'rich_text', rich_text: [] },
-              Status: { type: 'select', select: { name: 'Notified' } },
-              'Applied Date': { type: 'date', date: null },
-              'Follow-up Date': { type: 'date', date: null },
-              'Send Attempted At': { type: 'date', date: null },
-              'Recruiter Email': { type: 'email', email: null },
-              'Resume File Name': { type: 'rich_text', rich_text: [] },
-              'Resume File ID': { type: 'rich_text', rich_text: [] },
-              'Learning Skills Used': { type: 'rich_text', rich_text: [] },
-              'Email Subject': { type: 'rich_text', rich_text: [] },
-              'Email Body': { type: 'rich_text', rich_text: [] },
-              'Job ID': { type: 'rich_text', rich_text: [{ plain_text: alreadyInNotion.id }] },
-              'Short ID': { type: 'rich_text', rich_text: [{ plain_text: alreadyInNotion.shortId }] },
-              Notes: { type: 'rich_text', rich_text: [] },
-            },
+    const query = vi.fn().mockResolvedValueOnce({
+      results: [
+        {
+          object: 'page',
+          id: 'existing-page',
+          properties: {
+            Link: { type: 'url', url: alreadyInNotion.canonicalUrl },
+            'Job ID': { type: 'rich_text', rich_text: [{ plain_text: alreadyInNotion.id }] },
           },
-        ],
-      });
+        },
+      ],
+      has_more: false,
+      next_cursor: null,
+    });
 
     const mockNotion = { databases: { query } } as unknown as Client;
 
@@ -268,5 +247,81 @@ describe('pipeline fetchAndDedupeJobs', () => {
     expect(result.duplicatesDropped).toBe(2);
     expect(result.jobs).toHaveLength(1);
     expect(result.jobs[0].id).toBe(jobFromGmail.id);
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('handles empty Notion DB and multi-page pagination in bulk dedupe', async () => {
+    const job1 = normalizeJob({
+      title: 'Role One',
+      company: 'Alpha',
+      location: 'Chennai',
+      source: 'jooble',
+      url: 'https://jooble.org/1',
+    });
+    const job2 = normalizeJob({
+      title: 'Role Two',
+      company: 'Beta',
+      location: 'Remote',
+      source: 'jooble',
+      url: 'https://jooble.org/2',
+    });
+
+    // Empty DB
+    const emptyQuery = vi.fn().mockResolvedValueOnce({
+      results: [],
+      has_more: false,
+      next_cursor: null,
+    });
+    const emptyRes = await fetchAndDedupeJobs(
+      [{ name: 'jooble', fetch: async () => [job1, job1] }],
+      { databases: { query: emptyQuery } } as unknown as Client,
+      'jobs-db',
+      90
+    );
+    expect(emptyRes.jobs).toHaveLength(1);
+    expect(emptyRes.duplicatesDropped).toBe(1);
+    expect(emptyQuery).toHaveBeenCalledTimes(1);
+
+    // Multi-page Notion DB where job2 is on page 2
+    const pagedQuery = vi
+      .fn()
+      .mockResolvedValueOnce({
+        results: [
+          {
+            object: 'page',
+            id: 'p1',
+            properties: {
+              Link: { type: 'url', url: 'https://other.com/x' },
+              'Job ID': { type: 'rich_text', rich_text: [{ plain_text: 'other-id' }] },
+            },
+          },
+        ],
+        has_more: true,
+        next_cursor: 'cursor-2',
+      })
+      .mockResolvedValueOnce({
+        results: [
+          {
+            object: 'page',
+            id: 'p2',
+            properties: {
+              Link: { type: 'url', url: job2.canonicalUrl },
+              'Job ID': { type: 'rich_text', rich_text: [{ plain_text: job2.id }] },
+            },
+          },
+        ],
+        has_more: false,
+        next_cursor: null,
+      });
+
+    const pagedRes = await fetchAndDedupeJobs(
+      [{ name: 'jooble', fetch: async () => [job1, job2] }],
+      { databases: { query: pagedQuery } } as unknown as Client,
+      'jobs-db',
+      90
+    );
+    expect(pagedQuery).toHaveBeenCalledTimes(2);
+    expect(pagedRes.jobs.map((j) => j.id)).toEqual([job1.id]);
+    expect(pagedRes.duplicatesDropped).toBe(1);
   });
 });

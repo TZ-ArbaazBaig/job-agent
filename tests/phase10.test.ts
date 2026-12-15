@@ -29,7 +29,7 @@ describe('Phase 10: scheduled pipeline orchestration', () => {
     const order: string[] = [];
     const notifyError = vi.fn().mockResolvedValue(undefined);
 
-    await runScheduledPipeline({
+    const result = await runScheduledPipeline({
       notion: {} as Client,
       jobsDbId: 'jobs-db',
       stateDbId: 'state-db',
@@ -83,5 +83,6 @@ describe('Phase 10: scheduled pipeline orchestration', () => {
     ]);
     expect(notifyError).toHaveBeenCalledTimes(1);
     expect(notifyError).toHaveBeenCalledWith('fetch', 'Network blip');
+    expect(result.failedSteps).toEqual(['fetch']);
   });
 });

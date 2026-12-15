@@ -2,7 +2,7 @@ import type { Client } from '@notionhq/client';
 import { generateEmailDraft } from '../ai/emailDraft.js';
 import type { GeminiCallOptions, GeminiRawCaller } from '../ai/gemini.js';
 import type { MasterProfile } from '../ai/tailor.js';
-import { findDuplicateJob, updateJob } from '../notion/jobsRepo.js';
+import { listRecentJobKeys, updateJob } from '../notion/jobsRepo.js';
 import {
   buildAndSendTailoredResume,
   type TailorRunDeps,
@@ -72,17 +72,22 @@ export async function fetchAndDedupeJobs(
     uniqueInBatch.push(job);
   }
 
-  // Step 2: Cross-source rolling-window deduplication against Notion
+  // Step 2: Cross-source rolling-window deduplication against Notion (bulk paginated fetch)
+  if (uniqueInBatch.length === 0) {
+    return {
+      jobs: [],
+      sourceErrors,
+      duplicatesDropped,
+    };
+  }
+
+  const recent = await listRecentJobKeys(notion, jobsDbId, dedupeWindowDays);
   const freshJobs: Job[] = [];
+
   for (const job of uniqueInBatch) {
-    const existing = await findDuplicateJob(
-      notion,
-      jobsDbId,
-      job.canonicalUrl,
-      job.id,
-      dedupeWindowDays
-    );
-    if (existing) {
+    const matchesId = Boolean(job.id && recent.ids.has(job.id));
+    const matchesUrl = Boolean(job.canonicalUrl && recent.urls.has(job.canonicalUrl));
+    if (matchesId || matchesUrl) {
       duplicatesDropped += 1;
       continue;
     }

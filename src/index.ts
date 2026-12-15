@@ -63,11 +63,13 @@ async function runStepSafely<T>(
   stepName: string,
   fn: () => Promise<T>,
   fallback: T,
-  notifyError: (step: string, message: string) => Promise<void>
+  notifyError: (step: string, message: string) => Promise<void>,
+  failedSteps: string[]
 ): Promise<T> {
   try {
     return await fn();
   } catch (err) {
+    failedSteps.push(stepName);
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[scheduled] Step "${stepName}" failed: ${msg}`);
     try {
@@ -103,7 +105,8 @@ function toCompactProfile(profile: MasterProfile): CompactProfile {
  */
 export async function runScheduledPipeline(
   deps: ScheduledPipelineDeps
-): Promise<void> {
+): Promise<{ failedSteps: string[] }> {
+  const failedSteps: string[] = [];
   const notifyError =
     deps.notifyError ??
     (async (step: string, message: string) => {
@@ -128,7 +131,8 @@ export async function runScheduledPipeline(
             gmailAuth: deps.gmailAuth,
           }),
     { promoted: 0, reset: 0 },
-    notifyError
+    notifyError,
+    failedSteps
   );
   console.log(
     `[scheduled] 1/6 Reconcile: promoted=${reconciled.promoted}, reset=${reconciled.reset}`
@@ -147,7 +151,8 @@ export async function runScheduledPipeline(
             deps.dedupeWindowDays
           ),
     { jobs: [], sourceErrors: [], duplicatesDropped: 0 },
-    notifyError
+    notifyError,
+    failedSteps
   );
   console.log(
     `[scheduled] 2/6 Fetch: fresh=${fetched.jobs.length}, dropped=${fetched.duplicatesDropped}, sourceErrors=${fetched.sourceErrors.length}`
@@ -169,7 +174,8 @@ export async function runScheduledPipeline(
             { minScore: deps.minScore }
           ),
     { passed: [], skipped: [], failedBatches: 0, cappedDropped: 0 },
-    notifyError
+    notifyError,
+    failedSteps
   );
   console.log(
     `[scheduled] 3/6 Score: passed=${scored.passed.length}, skipped=${scored.skipped.length}, failedBatches=${scored.failedBatches}`
@@ -194,7 +200,8 @@ export async function runScheduledPipeline(
             minScore: deps.minScore,
           }),
     { notified: 0, tailored: 0, tailorOnly: 0 },
-    notifyError
+    notifyError,
+    failedSteps
   );
   console.log(
     `[scheduled] 4/6 Notify: notified=${notified.notified}, tailored=${notified.tailored}, tailorOnly=${notified.tailorOnly}`
@@ -214,7 +221,8 @@ export async function runScheduledPipeline(
             gmailAuth: deps.gmailAuth,
           }),
     { replies: 0, noResponse: 0, followUps: 0 },
-    notifyError
+    notifyError,
+    failedSteps
   );
   console.log(
     `[scheduled] 5/6 Replies: replies=${replies.replies}, noResponse=${replies.noResponse}, followUps=${replies.followUps}`
@@ -235,9 +243,12 @@ export async function runScheduledPipeline(
             timezone: deps.timezone,
           }),
     false,
-    notifyError
+    notifyError,
+    failedSteps
   );
   console.log(`[scheduled] 6/6 Summary: sent=${summarySent}`);
+
+  return { failedSteps };
 }
 
 async function main(): Promise<void> {
@@ -295,7 +306,7 @@ async function main(): Promise<void> {
     console.log('[scheduled] Adzuna source disabled or credentials absent; using Gmail alerts + Jooble');
   }
 
-  await runScheduledPipeline({
+  const result = await runScheduledPipeline({
     notion,
     jobsDbId: cfg.NOTION_JOBS_DB_ID,
     stateDbId: cfg.NOTION_STATE_DB_ID,
@@ -313,6 +324,13 @@ async function main(): Promise<void> {
     dedupeWindowDays: cfg.DEDUPE_WINDOW_DAYS,
     timezone: cfg.TIMEZONE,
   });
+
+  if (result.failedSteps.length > 0) {
+    console.error(
+      `[scheduled] Completed with failed steps: ${result.failedSteps.join(', ')}`
+    );
+    process.exitCode = 1;
+  }
 }
 
 if (

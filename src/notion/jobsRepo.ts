@@ -303,6 +303,49 @@ export async function findDuplicateJob(
 }
 
 /**
+ * Lists all Job IDs and canonical Links created within `windowDays` across all Notion pages.
+ * Used for bulk in-memory deduplication to avoid N+1 Notion queries.
+ */
+export async function listRecentJobKeys(
+  client: Client,
+  jobsDbId: string,
+  windowDays = 90,
+  now: Date = new Date()
+): Promise<{ ids: Set<string>; urls: Set<string> }> {
+  const cutoff = new Date(
+    now.getTime() - windowDays * 24 * 60 * 60 * 1000
+  ).toISOString();
+
+  const ids = new Set<string>();
+  const urls = new Set<string>();
+  let cursor: string | undefined;
+
+  do {
+    const response = await client.databases.query({
+      database_id: jobsDbId,
+      page_size: 100,
+      start_cursor: cursor,
+      filter: {
+        timestamp: 'created_time',
+        created_time: { on_or_after: cutoff },
+      },
+    });
+
+    for (const page of response.results) {
+      if (!isFullPage(page)) continue;
+      const jobId = readText(page.properties['Job ID']).trim();
+      const link = readUrl(page.properties['Link']).trim();
+      if (jobId) ids.add(jobId);
+      if (link) urls.add(link);
+    }
+
+    cursor = response.has_more ? (response.next_cursor ?? undefined) : undefined;
+  } while (cursor);
+
+  return { ids, urls };
+}
+
+/**
  * Looks up a job by its compact Telegram callback Short ID.
  */
 export async function findByShortId(
