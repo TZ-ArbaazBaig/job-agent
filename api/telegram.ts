@@ -8,6 +8,10 @@ import {
   type TelegramUpdate,
 } from '../src/telegram/handlers.js';
 
+export const config = {
+  maxDuration: 60,
+};
+
 export default async function handler(
   req: VercelRequest,
   res: VercelResponse

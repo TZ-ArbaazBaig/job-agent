@@ -1,9 +1,9 @@
 {
-  "framework": null,
-  "buildCommand": "",
-  "functions": {
-    "api/telegram.ts": {
-      "maxDuration": 60
+  "version": 2,
+  "builds": [
+    {
+      "src": "api/telegram.ts",
+      "use": "@vercel/node"
     }
-  }
+  ]
 }
