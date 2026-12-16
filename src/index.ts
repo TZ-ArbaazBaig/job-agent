@@ -25,7 +25,9 @@ import {
 import { createNotionClient } from './notion/client.js';
 import { fetchAdzunaJobs, type SearchConfig } from './sources/adzuna.js';
 import { fetchGmailAlertJobs } from './sources/gmailAlerts.js';
+import { fetchJobicyJobs } from './sources/jobicy.js';
 import { fetchJoobleJobs } from './sources/jooble.js';
+import { fetchRemotiveJobsWithDailyCap } from './sources/remotive.js';
 import { sendMessage } from './telegram/bot.js';
 import type { Job } from './types.js';
 
@@ -289,6 +291,20 @@ async function main(): Promise<void> {
     {
       name: 'jooble',
       fetch: () => fetchJoobleJobs(cfg.JOOBLE_API_KEY ?? '', searchConfig),
+    },
+    {
+      name: 'remotive',
+      fetch: () =>
+        fetchRemotiveJobsWithDailyCap({
+          notion,
+          stateDbId: cfg.NOTION_STATE_DB_ID,
+          timezone: cfg.TIMEZONE,
+          limit: 25,
+        }),
+    },
+    {
+      name: 'jobicy',
+      fetch: () => fetchJobicyJobs(20),
     },
   ];
 

@@ -1,4 +1,10 @@
-export type JobSource = 'naukri' | 'linkedin' | 'adzuna' | 'jooble';
+export type JobSource =
+  | 'naukri'
+  | 'linkedin'
+  | 'adzuna'
+  | 'jooble'
+  | 'remotive'
+  | 'jobicy';
 
 export type JobStatus =
   | 'New'
