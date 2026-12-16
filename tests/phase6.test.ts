@@ -159,6 +159,7 @@ describe('pipeline notifyScoredJobs', () => {
       notified: 3,
       tailored: 1,
       tailorOnly: 2,
+      failed: 0,
     });
     expect(update).toHaveBeenCalledTimes(3);
   });

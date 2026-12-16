@@ -42,6 +42,21 @@ export interface TailorRunDeps {
   draftEmail?: (job: Job, profile: MasterProfile) => Promise<{ subject: string; body: string }>;
 }
 
+async function runWithOperationContext<T>(
+  operation: string,
+  shortId: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`[tailorRun] ${operation} failed for ${shortId}: ${msg}`, {
+      cause: err,
+    });
+  }
+}
+
 /**
  * Generates, validates (with 1 retry + master fallback), compiles, and delivers
  * a tailored 1-page resume PDF for a job.
@@ -52,68 +67,95 @@ export async function buildAndSendTailoredResume(
   mode: TailorMode,
   deps: TailorRunDeps
 ): Promise<Job> {
-  let chosenPlan: TailorPlan | null = null;
+  const canReuseExistingPdf = mode === 'tailor' && Boolean(job.resumeFileId);
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const candidate = await generateTailorPlan(
-        deps.geminiCaller,
-        deps.profile,
-        jdText,
-        deps.maxLearningSkills,
-        mode,
-        deps.geminiOptions
-      );
-      const check = validateTailorPlan(
-        candidate,
-        deps.profile,
-        deps.maxLearningSkills,
-        mode
-      );
-      if (check.valid) {
-        chosenPlan = candidate;
-        break;
+  let fileId = job.resumeFileId ?? '';
+  let fileName = job.resumeFileName || buildResumeFilename(job.company);
+  let learningUsed = job.learningUsed;
+
+  if (!canReuseExistingPdf) {
+    let chosenPlan: TailorPlan | null = null;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const candidate = await runWithOperationContext(
+          'generateTailorPlan',
+          job.shortId,
+          () =>
+            generateTailorPlan(
+              deps.geminiCaller,
+              deps.profile,
+              jdText,
+              deps.maxLearningSkills,
+              mode,
+              deps.geminiOptions
+            )
+        );
+        const check = validateTailorPlan(
+          candidate,
+          deps.profile,
+          deps.maxLearningSkills,
+          mode
+        );
+        if (check.valid) {
+          chosenPlan = candidate;
+          break;
+        }
+        console.warn(
+          `[tailor] Validation failed (attempt ${attempt + 1}): ${check.errors.join('; ')}`
+        );
+      } catch (err) {
+        console.warn(
+          `[tailor] Tailor attempt ${attempt + 1} failed:`,
+          err instanceof Error ? err.message : err
+        );
       }
-      console.warn(
-        `[tailor] Validation failed (attempt ${attempt + 1}): ${check.errors.join('; ')}`
-      );
-    } catch (err) {
-      console.warn(
-        `[tailor] Tailor attempt ${attempt + 1} failed:`,
-        err instanceof Error ? err.message : err
-      );
     }
+
+    if (!chosenPlan) {
+      console.warn('[tailor] Falling back to master resume without learning skills');
+      chosenPlan = buildMasterFallbackPlan(deps.profile);
+    }
+
+    fileName = buildResumeFilename(job.company);
+    const outDir = deps.outDir ?? path.resolve(process.cwd(), 'out');
+
+    const { pdfBuffer, finalPlan } = await runWithOperationContext(
+      'compileOnePageResume',
+      job.shortId,
+      () =>
+        compileOnePageResume(
+          deps.template,
+          deps.profile,
+          chosenPlan!,
+          outDir,
+          fileName,
+          deps.compiler
+        )
+    );
+
+    const doc = await runWithOperationContext('sendDocument', job.shortId, () =>
+      sendDocument(
+        deps.telegramToken,
+        deps.telegramChatId,
+        pdfBuffer,
+        fileName,
+        `Tailored resume for ${job.title} @ ${job.company}`
+      )
+    );
+
+    fileId = doc.fileId;
+    learningUsed = mode === 'no_learning' ? [] : finalPlan.learningSkills;
   }
-
-  if (!chosenPlan) {
-    console.warn('[tailor] Falling back to master resume without learning skills');
-    chosenPlan = buildMasterFallbackPlan(deps.profile);
-  }
-
-  const fileName = buildResumeFilename(job.company);
-  const outDir = deps.outDir ?? path.resolve(process.cwd(), 'out');
-
-  const { pdfBuffer, finalPlan } = await compileOnePageResume(
-    deps.template,
-    deps.profile,
-    chosenPlan,
-    outDir,
-    fileName,
-    deps.compiler
-  );
-
-  const doc = await sendDocument(
-    deps.telegramToken,
-    deps.telegramChatId,
-    pdfBuffer,
-    fileName,
-    `Tailored resume for ${job.title} @ ${job.company}`
-  );
 
   let emailSubject = job.emailSubject;
   let emailBody = job.emailBody;
-  if (deps.draftEmail) {
-    const draft = await deps.draftEmail(job, deps.profile);
+  if (deps.draftEmail && (!emailSubject || !emailBody)) {
+    const draft = await runWithOperationContext(
+      'generateEmailDraft',
+      job.shortId,
+      () => deps.draftEmail!(job, deps.profile)
+    );
     emailSubject = draft.subject;
     emailBody = draft.body;
   }
@@ -122,30 +164,53 @@ export async function buildAndSendTailoredResume(
     ...job,
     description: jdText,
     status: 'Notified',
-    resumeFileId: doc.fileId,
+    resumeFileId: fileId,
     resumeFileName: fileName,
-    learningUsed: mode === 'no_learning' ? [] : finalPlan.learningSkills,
+    learningUsed,
     emailSubject,
     emailBody,
   };
 
-  if (job.notionPageId) {
-    await updateJob(deps.notion, job.notionPageId, {
-      status: updatedJob.status,
-      resumeFileId: updatedJob.resumeFileId,
-      resumeFileName: updatedJob.resumeFileName,
-      learningUsed: updatedJob.learningUsed,
-      emailSubject: updatedJob.emailSubject,
-      emailBody: updatedJob.emailBody,
-    });
+  try {
+    await runWithOperationContext('sendMessage', job.shortId, () =>
+      sendMessage(
+        deps.telegramToken,
+        deps.telegramChatId,
+        formatJobCardText(updatedJob),
+        { replyMarkup: buildJobCardButtons(updatedJob) }
+      )
+    );
+  } catch (err) {
+    // Persist the uploaded resumeFileId and email draft without setting Notified
+    // so recovery can send only the card without duplicating PDF generation/upload.
+    if (job.notionPageId) {
+      try {
+        await updateJob(deps.notion, job.notionPageId, {
+          resumeFileId: fileId,
+          resumeFileName: fileName,
+          learningUsed,
+          emailSubject,
+          emailBody,
+        });
+      } catch {
+        // Best-effort partial-state save; keep original sendMessage error.
+      }
+    }
+    throw err;
   }
 
-  await sendMessage(
-    deps.telegramToken,
-    deps.telegramChatId,
-    formatJobCardText(updatedJob),
-    { replyMarkup: buildJobCardButtons(updatedJob) }
-  );
+  if (job.notionPageId) {
+    await runWithOperationContext('updateJob', job.shortId, () =>
+      updateJob(deps.notion, job.notionPageId!, {
+        status: updatedJob.status,
+        resumeFileId: updatedJob.resumeFileId,
+        resumeFileName: updatedJob.resumeFileName,
+        learningUsed: updatedJob.learningUsed,
+        emailSubject: updatedJob.emailSubject,
+        emailBody: updatedJob.emailBody,
+      })
+    );
+  }
 
   return updatedJob;
 }

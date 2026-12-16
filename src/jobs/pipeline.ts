@@ -145,10 +145,13 @@ export interface NotifyPipelineResult {
   notified: number;
   tailored: number;
   tailorOnly: number;
+  failed?: number;
 }
 
 /**
  * Notifies Telegram for every job scoring >= minScore:
+ * - Skips jobs already marked Notified to prevent duplicate notifications.
+ * - Isolates failures per job so one error does not abort remaining jobs.
  * - Jobs with a JD (up to maxTailorPerRun) get a tailored PDF + email draft + card.
  * - Jobs without a JD (or beyond maxTailorPerRun) get a Tailor-only card.
  */
@@ -159,49 +162,57 @@ export async function notifyScoredJobs(
   let notified = 0;
   let tailored = 0;
   let tailorOnly = 0;
+  let failed = 0;
 
   for (const job of jobs) {
     if ((job.score ?? 0) < deps.minScore) continue;
+    if (job.status === 'Notified') continue;
 
-    if (job.description && tailored < deps.maxTailorPerRun) {
-      await buildAndSendTailoredResume(job, job.description, 'tailor', {
-        notion: deps.notion,
-        jobsDbId: deps.jobsDbId,
-        telegramToken: deps.telegramToken,
-        telegramChatId: deps.telegramChatId,
-        geminiCaller: deps.geminiCaller,
-        profile: deps.profile,
-        template: deps.template,
-        maxLearningSkills: deps.maxLearningSkills,
-        compiler: deps.compiler,
-        geminiOptions: deps.geminiOptions,
-        draftEmail: (j, p) =>
-          generateEmailDraft(deps.geminiCaller, j, p, deps.geminiOptions),
-      });
-      tailored += 1;
+    try {
+      if (job.description && tailored < deps.maxTailorPerRun) {
+        await buildAndSendTailoredResume(job, job.description, 'tailor', {
+          notion: deps.notion,
+          jobsDbId: deps.jobsDbId,
+          telegramToken: deps.telegramToken,
+          telegramChatId: deps.telegramChatId,
+          geminiCaller: deps.geminiCaller,
+          profile: deps.profile,
+          template: deps.template,
+          maxLearningSkills: deps.maxLearningSkills,
+          compiler: deps.compiler,
+          geminiOptions: deps.geminiOptions,
+          draftEmail: (j, p) =>
+            generateEmailDraft(deps.geminiCaller, j, p, deps.geminiOptions),
+        });
+        tailored += 1;
+        notified += 1;
+        continue;
+      }
+
+      const updated: Job = {
+        ...job,
+        status: 'Notified',
+      };
+
+      await sendMessage(
+        deps.telegramToken,
+        deps.telegramChatId,
+        formatJobCardText(updated),
+        { replyMarkup: buildJobCardButtons(updated) }
+      );
+
+      if (job.notionPageId) {
+        await updateJob(deps.notion, job.notionPageId, { status: 'Notified' });
+      }
+
+      tailorOnly += 1;
       notified += 1;
-      continue;
+    } catch (err) {
+      failed += 1;
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[notify] Failed for job ${job.shortId} (${job.company}): ${msg}`);
     }
-
-    const updated: Job = {
-      ...job,
-      status: 'Notified',
-    };
-
-    if (job.notionPageId) {
-      await updateJob(deps.notion, job.notionPageId, { status: 'Notified' });
-    }
-
-    await sendMessage(
-      deps.telegramToken,
-      deps.telegramChatId,
-      formatJobCardText(updated),
-      { replyMarkup: buildJobCardButtons(updated) }
-    );
-
-    tailorOnly += 1;
-    notified += 1;
   }
 
-  return { notified, tailored, tailorOnly };
+  return { notified, tailored, tailorOnly, failed };
 }

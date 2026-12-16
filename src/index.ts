@@ -203,12 +203,27 @@ export async function runScheduledPipeline(
             maxTailorPerRun: deps.maxTailorPerRun,
             minScore: deps.minScore,
           }),
-    { notified: 0, tailored: 0, tailorOnly: 0 },
+    { notified: 0, tailored: 0, tailorOnly: 0, failed: 0 },
     notifyError,
     failedSteps
   );
+  const notifyFailed = notified.failed ?? 0;
+  if (notifyFailed > 0 && !failedSteps.includes('notify')) {
+    failedSteps.push('notify');
+    try {
+      await notifyError(
+        'notify',
+        `${notifyFailed} job notification(s) failed (succeeded=${notified.notified})`
+      );
+    } catch (tgErr) {
+      console.error(
+        '[scheduled] Failed to report partial notify failure to Telegram:',
+        tgErr instanceof Error ? tgErr.message : tgErr
+      );
+    }
+  }
   console.log(
-    `[scheduled] 4/6 Notify: notified=${notified.notified}, tailored=${notified.tailored}, tailorOnly=${notified.tailorOnly}`
+    `[scheduled] 4/6 Notify: notified=${notified.notified}, tailored=${notified.tailored}, tailorOnly=${notified.tailorOnly}, failed=${notifyFailed}`
   );
 
   // 5. Check replies & follow-ups

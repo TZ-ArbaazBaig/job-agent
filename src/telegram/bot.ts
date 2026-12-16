@@ -19,27 +19,143 @@ interface TelegramApiResponse<T> {
   result?: T;
   description?: string;
   error_code?: number;
+  parameters?: {
+    retry_after?: number;
+  };
 }
+
+export interface TelegramCallOptions {
+  timeoutMs?: number;
+  maxRetries?: number;
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  retryOnTransportError?: boolean;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const defaultTelegramSleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function telegramApiUrl(token: string, method: string): string {
   return `https://api.telegram.org/bot${token}/${method}`;
 }
 
-async function callTelegram<T>(
+function sanitizeTelegramText(text: string, token: string): string {
+  let cleaned = token ? text.split(token).join('[REDACTED]') : text;
+  cleaned = cleaned.replace(/bot\d+:[A-Za-z0-9_-]+/g, 'bot[REDACTED]');
+  return cleaned;
+}
+
+function isRetryableTransportError(err: unknown): boolean {
+  const parts: string[] = [
+    err instanceof Error ? `${err.name} ${err.message}` : String(err),
+  ];
+  if (err && typeof err === 'object' && 'cause' in err) {
+    const cause = (err as { cause?: unknown }).cause;
+    if (cause instanceof Error) parts.push(cause.name, cause.message);
+    if (cause && typeof cause === 'object' && 'code' in cause) {
+      parts.push(String((cause as { code?: unknown }).code ?? ''));
+    }
+  }
+  return /\b(fetch failed|timeout|TimeoutError|network|socket|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|ECONNREFUSED)\b|UND_ERR_/i.test(
+    parts.join(' ')
+  );
+}
+
+function parseRetryAfterMs(
+  response: Response,
+  payload: TelegramApiResponse<unknown> | null,
+  maxDelayMs: number
+): number | null {
+  const headerVal = response.headers?.get('retry-after');
+  if (headerVal) {
+    const secs = Number(headerVal);
+    if (Number.isFinite(secs) && secs > 0) {
+      return Math.min(maxDelayMs, Math.round(secs * 1000));
+    }
+  }
+  const paramSecs = payload?.parameters?.retry_after;
+  if (typeof paramSecs === 'number' && Number.isFinite(paramSecs) && paramSecs > 0) {
+    return Math.min(maxDelayMs, Math.round(paramSecs * 1000));
+  }
+  return null;
+}
+
+export async function callTelegram<T>(
   token: string,
   method: string,
-  init: RequestInit
+  init: RequestInit,
+  options: TelegramCallOptions = {}
 ): Promise<T> {
-  const response = await fetch(telegramApiUrl(token, method), init);
-  const payload = (await response.json()) as TelegramApiResponse<T>;
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const maxRetries = options.maxRetries ?? 2;
+  const baseDelayMs = options.baseDelayMs ?? 1000;
+  const maxDelayMs = options.maxDelayMs ?? 15_000;
+  const retryOnTransportError = options.retryOnTransportError ?? true;
+  const sleep = options.sleep ?? defaultTelegramSleep;
 
-  if (!response.ok || !payload.ok || payload.result === undefined) {
-    throw new Error(
-      `Telegram ${method} failed (${payload.error_code ?? response.status}): ${payload.description ?? 'Unknown error'}`
-    );
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const signal = init.signal ?? AbortSignal.timeout(timeoutMs);
+
+    let response: Response;
+    try {
+      response = await fetch(telegramApiUrl(token, method), {
+        ...init,
+        signal,
+      });
+    } catch (err) {
+      const safeMsg = sanitizeTelegramText(
+        err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+        token
+      );
+      const wrapped = new Error(`Telegram ${method} transport error: ${safeMsg}`, {
+        cause: err,
+      });
+      lastError = wrapped;
+
+      if (attempt < maxRetries && retryOnTransportError && isRetryableTransportError(err)) {
+        const waitMs = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt));
+        await sleep(waitMs);
+        continue;
+      }
+      throw wrapped;
+    }
+
+    let payload: TelegramApiResponse<T> | null = null;
+    try {
+      payload = (await response.json()) as TelegramApiResponse<T>;
+    } catch {
+      payload = null;
+    }
+
+    const status = payload?.error_code ?? response.status;
+    if (!response.ok || !payload?.ok || payload.result === undefined) {
+      const desc = sanitizeTelegramText(
+        payload?.description ?? `HTTP ${response.status}`,
+        token
+      );
+      const apiErr = new Error(`Telegram ${method} failed (${status}): ${desc}`);
+      lastError = apiErr;
+
+      const isRetryableHttp = status === 429 || response.status === 429 || status >= 500 || response.status >= 500;
+      if (attempt < maxRetries && isRetryableHttp) {
+        const retryAfterMs = parseRetryAfterMs(response, payload, maxDelayMs);
+        const waitMs =
+          retryAfterMs ?? Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt));
+        await sleep(waitMs);
+        continue;
+      }
+      throw apiErr;
+    }
+
+    return payload.result;
   }
 
-  return payload.result;
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(`Telegram ${method} failed`);
 }
 
 /**
@@ -75,7 +191,8 @@ export async function sendMessage(
         disable_web_page_preview: options.disableWebPagePreview ?? true,
         reply_markup: options.replyMarkup,
       }),
-    }
+    },
+    { retryOnTransportError: false }
   );
 
   return result.message_id;
@@ -104,10 +221,15 @@ export async function sendDocument(
   const result = await callTelegram<{
     message_id: number;
     document?: { file_id: string };
-  }>(token, 'sendDocument', {
-    method: 'POST',
-    body: form,
-  });
+  }>(
+    token,
+    'sendDocument',
+    {
+      method: 'POST',
+      body: form,
+    },
+    { retryOnTransportError: false }
+  );
 
   if (!result.document?.file_id) {
     throw new Error('Telegram sendDocument succeeded without document.file_id');

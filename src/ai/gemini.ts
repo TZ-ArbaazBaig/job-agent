@@ -14,10 +14,26 @@ export type GeminiRawCaller = (prompt: string) => Promise<string>;
 const defaultSleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function isRetryableError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return /\b(429|500|502|503|504|rate limit|timeout|ECONNRESET|ETIMEDOUT)\b/i.test(
-    msg
+export function isRetryableError(err: unknown): boolean {
+  const parts: string[] = [
+    err instanceof Error ? `${err.name} ${err.message}` : String(err),
+  ];
+
+  if (err && typeof err === 'object' && 'cause' in err) {
+    const cause = (err as { cause?: unknown }).cause;
+    if (cause instanceof Error) {
+      parts.push(cause.name, cause.message);
+    } else if (typeof cause === 'string') {
+      parts.push(cause);
+    }
+    if (cause && typeof cause === 'object' && 'code' in cause) {
+      parts.push(String((cause as { code?: unknown }).code ?? ''));
+    }
+  }
+
+  const combined = parts.join(' ');
+  return /\b(429|500|502|503|504|rate limit|timeout|fetch failed|network|socket|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|ECONNREFUSED)\b|UND_ERR_/i.test(
+    combined
   );
 }
 
