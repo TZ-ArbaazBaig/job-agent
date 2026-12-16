@@ -248,4 +248,92 @@ describe('scoreAndSaveJobs', () => {
     expect(summary.passed).toHaveLength(0);
     expect(create).not.toHaveBeenCalled();
   });
+
+  it('filters out 31 irrelevant jobs before capping so all 40 valid jobs reach Gemini, and caps >40 valid jobs at 40', async () => {
+    const repoSearchConfig = JSON.parse(
+      fs.readFileSync(
+        path.resolve(process.cwd(), 'data/search_config.json'),
+        'utf8'
+      )
+    ) as SearchConfig;
+
+    const irrelevantJobs = [
+      ...Array.from({ length: 27 }, (_, i) =>
+        normalizeJob({
+          title: 'Full Stack Developer',
+          company: `USCo ${i}`,
+          location: 'New York, NY',
+          source: 'jooble',
+          url: `https://example.com/us/${i}`,
+          description: 'React + Node',
+        })
+      ),
+      ...['Lead Developer', 'Principal Engineer', 'Staff Engineer', 'Solutions Architect'].map(
+        (title, i) =>
+          normalizeJob({
+            title,
+            company: `SeniorCo ${i}`,
+            location: 'Remote',
+            source: 'jooble',
+            url: `https://example.com/sr/${i}`,
+            description: 'React + Node',
+          })
+      ),
+    ];
+
+    const validLocations = ['Chennai', 'Dubai', 'Remote'];
+    const validJobs = Array.from({ length: 45 }, (_, i) =>
+      normalizeJob({
+        title: `Software Engineer ${i + 1}`,
+        company: `ValidCo ${i + 1}`,
+        location: validLocations[i % validLocations.length],
+        source: 'jooble',
+        url: `https://example.com/valid/${i + 1}`,
+        description: 'React, TypeScript, Node.js',
+      })
+    );
+
+    const create = vi.fn().mockImplementation(async () => ({ id: 'page-id' }));
+    const append = vi.fn().mockResolvedValue({});
+    const mockNotion = {
+      pages: { create },
+      blocks: { children: { append } },
+    } as unknown as Client;
+
+    const scoredIds: string[] = [];
+    const caller = vi.fn().mockImplementation(async (prompt: string) => {
+      const marker = 'Jobs:\n';
+      const jsonPart = prompt.slice(prompt.indexOf(marker) + marker.length);
+      const batch = JSON.parse(jsonPart) as Array<{ id: string }>;
+      for (const item of batch) scoredIds.push(item.id);
+      return JSON.stringify(
+        batch.map((item) => ({
+          id: item.id,
+          score: 80,
+          reason: 'Good match',
+          missingSkills: [],
+        }))
+      );
+    });
+
+    const summary = await scoreAndSaveJobs(
+      [...irrelevantJobs, ...validJobs],
+      profile,
+      repoSearchConfig,
+      caller,
+      mockNotion,
+      'jobs-db',
+      {
+        minScore: 70,
+        batchSize: 10,
+        geminiOptions: { maxRetries: 1, baseDelayMs: 1, sleep: async () => {} },
+      }
+    );
+
+    expect(scoredIds).toHaveLength(40);
+    expect(summary.passed).toHaveLength(40);
+    expect(summary.cappedDropped).toBe(5);
+    expect(summary.skipped).toHaveLength(31);
+    expect(create).toHaveBeenCalledTimes(40);
+  });
 });

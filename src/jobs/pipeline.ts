@@ -23,8 +23,29 @@ export interface FetchAndDedupeResult {
 }
 
 /**
- * Runs all job sources with per-source error isolation, deduplicates within the batch,
- * and drops jobs already present in Notion within `dedupeWindowDays`.
+ * Round-robin interleaves jobs across sources while preserving within-source order.
+ */
+export function interleaveBySource(sourceBuckets: Job[][]): Job[] {
+  const result: Job[] = [];
+  const maxLen = sourceBuckets.reduce(
+    (max, bucket) => Math.max(max, bucket.length),
+    0
+  );
+
+  for (let i = 0; i < maxLen; i++) {
+    for (const bucket of sourceBuckets) {
+      if (i < bucket.length) {
+        result.push(bucket[i]);
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Runs all job sources with per-source error isolation, interleaves across sources,
+ * deduplicates within the batch, and drops jobs already present in Notion within `dedupeWindowDays`.
  */
 export async function fetchAndDedupeJobs(
   sources: NamedJobSource[],
@@ -39,13 +60,15 @@ export async function fetchAndDedupeJobs(
     }))
   );
 
-  const rawJobs: Job[] = [];
+  const sourceBuckets: Job[][] = [];
   const sourceErrors: Array<{ source: string; error: string }> = [];
 
   settled.forEach((result, idx) => {
     const sourceName = sources[idx]?.name ?? `source-${idx}`;
     if (result.status === 'fulfilled') {
-      rawJobs.push(...result.value.jobs);
+      if (result.value.jobs.length > 0) {
+        sourceBuckets.push(result.value.jobs);
+      }
     } else {
       const message =
         result.reason instanceof Error
@@ -55,6 +78,8 @@ export async function fetchAndDedupeJobs(
       sourceErrors.push({ source: sourceName, error: message });
     }
   });
+
+  const rawJobs = interleaveBySource(sourceBuckets);
 
   // Step 1: In-batch deduplication (by normalized job ID and canonicalUrl)
   const seenIds = new Set<string>();

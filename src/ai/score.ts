@@ -148,27 +148,26 @@ export async function scoreAndSaveJobs(
   options: ScoreRunOptions
 ): Promise<ScoreRunSummary> {
   const cap = searchConfig.maxJobsPerRun || 40;
-  const cappedJobs = jobs.slice(0, cap);
-  const cappedDropped = Math.max(0, jobs.length - cappedJobs.length);
-
   const passed: Job[] = [];
   const skipped: Job[] = [];
-  const toScore: Job[] = [];
+  const eligible: Job[] = [];
 
-  for (const job of cappedJobs) {
+  for (const job of jobs) {
     const filter = preFilterJob(job, searchConfig);
     if (!filter.pass) {
-      const saved = await createJob(notion, jobsDbId, {
+      skipped.push({
         ...job,
         score: 0,
         scoreReason: filter.reason ?? 'Pre-filtered',
         status: 'Skipped',
       });
-      skipped.push(saved);
     } else {
-      toScore.push(job);
+      eligible.push(job);
     }
   }
+
+  const toScore = eligible.slice(0, cap);
+  const cappedDropped = Math.max(0, eligible.length - toScore.length);
 
   const batchSize = options.batchSize ?? 5;
   let failedBatches = 0;

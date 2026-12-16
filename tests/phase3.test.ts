@@ -13,7 +13,7 @@ import {
   normalizeCompany,
   normalizeJob,
 } from '../src/sources/normalize.js';
-import { fetchAndDedupeJobs } from '../src/jobs/pipeline.js';
+import { fetchAndDedupeJobs, interleaveBySource } from '../src/jobs/pipeline.js';
 import type { SearchConfig } from '../src/sources/adzuna.js';
 
 const fixturesDir = path.resolve(process.cwd(), 'tests/fixtures');
@@ -323,5 +323,51 @@ describe('pipeline fetchAndDedupeJobs', () => {
     expect(pagedQuery).toHaveBeenCalledTimes(2);
     expect(pagedRes.jobs.map((j) => j.id)).toEqual([job1.id]);
     expect(pagedRes.duplicatesDropped).toBe(1);
+  });
+
+  it('round-robin interleaves uneven sources, empty sources, and single source while preserving order', async () => {
+    const j = (title: string, company: string, source: 'linkedin' | 'jooble' | 'naukri') =>
+      normalizeJob({
+        title,
+        company,
+        location: 'Chennai',
+        source,
+        url: `https://example.com/${source}/${title}`,
+      });
+
+    const a1 = j('A1', 'CoA1', 'linkedin');
+    const a2 = j('A2', 'CoA2', 'linkedin');
+    const a3 = j('A3', 'CoA3', 'linkedin');
+    const b1 = j('B1', 'CoB1', 'jooble');
+    const c1 = j('C1', 'CoC1', 'naukri');
+    const c2 = j('C2', 'CoC2', 'naukri');
+
+    expect(interleaveBySource([[a1, a2, a3], [], [b1], [c1, c2]]).map((x) => x.title)).toEqual([
+      'A1',
+      'B1',
+      'C1',
+      'A2',
+      'C2',
+      'A3',
+    ]);
+    expect(interleaveBySource([[a1, a2]]).map((x) => x.title)).toEqual(['A1', 'A2']);
+    expect(interleaveBySource([[], []])).toEqual([]);
+
+    const query = vi.fn().mockResolvedValueOnce({ results: [], has_more: false });
+    const res = await fetchAndDedupeJobs(
+      [
+        { name: 'linkedin', fetch: async () => [a1, a2] },
+        { name: 'empty', fetch: async () => [] },
+        { name: 'jooble', fetch: async () => [b1] },
+      ],
+      { databases: { query } } as unknown as Client,
+      'jobs-db',
+      90
+    );
+    expect(res.jobs.map((x) => `${x.source}:${x.title}`)).toEqual([
+      'linkedin:A1',
+      'jooble:B1',
+      'linkedin:A2',
+    ]);
   });
 });
