@@ -8,6 +8,7 @@ import {
 } from '../src/ai/emailDraft.js';
 import {
   applyExperienceCalibration,
+  buildBatchPrompt,
   extractExperienceRequirement,
   isIncompleteDescription,
   scoreAndSaveJobs,
@@ -346,5 +347,109 @@ describe('Jooble regional diagnostic logging', () => {
     expect(tex).toContain(
       '\\href{https://personal-portfolio-alpha-snowy-69.vercel.app/}{Portfolio}'
     );
+  });
+
+  it('instructs Gemini to treat OR alternative stacks fairly while preserving AND/experience/seniority rules', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const searchConfig: SearchConfig = {
+      keywords: ['Backend Engineer', 'Full Stack Developer'],
+      locations: ['Chennai', 'Remote'],
+      adzunaCountries: ['in'],
+      excludedTitleWords: ['intern'],
+      scamPhrases: [],
+      freeEmailDomains: [],
+      maxJobsPerRun: 40,
+    };
+    const compactProfile: CompactProfile = {
+      name: 'Arbaaz',
+      location: 'Chennai',
+      experienceYears: 1.5,
+      coreSkills: ['React.js', 'TypeScript', 'Node.js', 'Express.js', 'MongoDB'],
+      learningSkills: ['Java'],
+      summary: 'Software Engineer with ~1.5 years of experience.',
+    };
+
+    const orJob = normalizeJob({
+      title: 'Backend Engineer',
+      company: 'Honhr',
+      location: 'Chennai',
+      source: 'jooble',
+      url: 'https://in.jooble.org/jdp/101',
+      description:
+        'Build scalable backend APIs using Node.js or Python or Go with REST APIs and MongoDB.',
+    });
+    const andJob = normalizeJob({
+      title: 'Full Stack Developer',
+      company: 'StrictStack',
+      location: 'Chennai',
+      source: 'jooble',
+      url: 'https://in.jooble.org/jdp/102',
+      description:
+        'Must have production experience in React, Python, and AWS.',
+    });
+    const seniorGapJob = normalizeJob({
+      title: 'Senior Backend Engineer',
+      company: 'SeniorCo',
+      location: 'Chennai',
+      source: 'jooble',
+      url: 'https://in.jooble.org/jdp/103',
+      description:
+        'Backend role using Node.js or Python or Go. Minimum 5+ years of experience required.',
+    });
+
+    const prompt = buildBatchPrompt([orJob, andJob, seniorGapJob], compactProfile);
+    expect(prompt).toContain('Alternative (OR) vs mandatory (AND) stacks');
+    expect(prompt).toContain('do NOT penalize or list unchosen alternatives');
+    expect(prompt).toContain('Continue penalizing genuinely mandatory (AND) technologies');
+
+    const mockNotion = {
+      pages: { create: vi.fn().mockResolvedValue({ id: 'page-1' }) },
+      blocks: { children: { append: vi.fn().mockResolvedValue({}) } },
+    } as unknown as Client;
+
+    const caller = vi.fn().mockResolvedValue(
+      JSON.stringify([
+        {
+          id: orJob.id,
+          score: 76,
+          reason: 'Matches Node.js, REST APIs, and MongoDB.',
+          missingSkills: [],
+        },
+        {
+          id: andJob.id,
+          score: 52,
+          reason: 'Missing mandatory Python and AWS.',
+          missingSkills: ['Python', 'AWS'],
+        },
+        {
+          id: seniorGapJob.id,
+          score: 74,
+          reason: 'Matches Node.js but requires 5+ years.',
+          missingSkills: [],
+        },
+      ])
+    );
+
+    const summary = await scoreAndSaveJobs(
+      [orJob, andJob, seniorGapJob],
+      compactProfile,
+      searchConfig,
+      caller,
+      mockNotion,
+      'jobs-db',
+      {
+        minScore: 70,
+        geminiOptions: { maxRetries: 0, sleep: async () => {} },
+      }
+    );
+
+    expect(summary.passed.map((j) => j.title)).toEqual(['Backend Engineer']);
+    expect(summary.skipped.map((j) => j.company).sort()).toEqual([
+      'SeniorCo',
+      'StrictStack',
+    ]);
+    const seniorSaved = summary.skipped.find((j) => j.company === 'SeniorCo');
+    expect(seniorSaved?.score).toBeLessThanOrEqual(55);
+    expect(seniorSaved?.scoreReason).toContain('Mandatory 5+ yrs vs ~1.5 yrs');
   });
 });

@@ -253,7 +253,7 @@ export function preFilterJob(
   return { pass: true };
 }
 
-function buildBatchPrompt(
+export function buildBatchPrompt(
   batch: Job[],
   profile: CompactProfile
 ): string {
@@ -274,6 +274,7 @@ function buildBatchPrompt(
     '',
     'Scoring rubric:',
     '- Technical skill match (Core skills count as verified; Learning skills do NOT count as production experience).',
+    '- Alternative (OR) vs mandatory (AND) stacks: when a JD lists alternatives (e.g., "Node.js or Python or Go", "React/Angular/Vue"), do NOT penalize or list unchosen alternatives in missingSkills if the candidate already matches at least one listed option in Core skills. Continue penalizing genuinely mandatory (AND) technologies that are missing.',
     '- Relevant professional experience & role alignment (frontend / backend / full stack).',
     '- Experience requirement compatibility (mandatory vs preferred) & seniority mismatch.',
     '- Location compatibility & JD completeness (do not score high solely on title match).',
