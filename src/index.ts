@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Client } from '@notionhq/client';
+import { computeVerifiedExperienceYears } from './ai/emailDraft.js';
 import { createGeminiCaller, type GeminiRawCaller } from './ai/gemini.js';
 import {
   type CompactProfile,
@@ -90,6 +91,7 @@ function toCompactProfile(profile: MasterProfile): CompactProfile {
   return {
     name: profile.name,
     location: profile.contact.location,
+    experienceYears: computeVerifiedExperienceYears(profile),
     coreSkills: profile.skills.core,
     learningSkills: profile.skills.learning.map((l) => l.name),
     summary: profile.summaries[0]?.text ?? '',

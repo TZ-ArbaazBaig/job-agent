@@ -101,6 +101,18 @@ export function validateTailorPlan(
         }
       }
 
+      const origYearsClaim = /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*\+?\s*years?\b/i.test(
+        original
+      );
+      const newYearsClaim = /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*\+?\s*years?\b/i.test(
+        item.text
+      );
+      if (!origYearsClaim && newYearsClaim) {
+        errors.push(
+          `Reworded bullet "${item.id}" introduced unsupported years-of-experience claim`
+        );
+      }
+
       const leakedLearning = findUnauthorizedLearningInBullet(
         item.text,
         learningNames

@@ -25,7 +25,6 @@
       "Dart",
       "Node.js",
       "Express.js",
-      "Java",
       "REST APIs",
       "Microservices",
       "MongoDB",
@@ -46,6 +45,7 @@
       "JWT Authentication"
     ],
     "learning": [
+      { "name": "Java", "label": "Learning" },
       { "name": "Redis", "label": "Learning" },
       { "name": "GraphQL", "label": "Familiar with" }
     ]

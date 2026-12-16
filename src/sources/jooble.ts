@@ -120,11 +120,12 @@ export async function fetchJoobleJobs(
     const apiKey = getKeyForRegion(keys, route.region);
     if (!apiKey) {
       console.log(
-        `[jooble] Skipping location "${location}": ${route.envVar} not configured`
+        `[jooble] source=jooble region=${route.region} host=${route.host} keyConfigured=false location="${location}" jobs=0 (${route.envVar} not configured)`
       );
       continue;
     }
 
+    let locationJobsCount = 0;
     for (const keyword of searchConfig.keywords) {
       try {
         const res = await fetch(`https://${route.host}/api/${apiKey}`, {
@@ -168,6 +169,7 @@ export async function fetchJoobleJobs(
           ) {
             continue;
           }
+          locationJobsCount += 1;
           jobs.push(
             normalizeJob({
               title: item.title,
@@ -192,6 +194,10 @@ export async function fetchJoobleJobs(
         );
       }
     }
+
+    console.log(
+      `[jooble] source=jooble region=${route.region} host=${route.host} keyConfigured=true location="${location}" jobs=${locationJobsCount}`
+    );
   }
 
   return jobs;

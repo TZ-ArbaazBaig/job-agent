@@ -13,9 +13,24 @@ import { SCORING_SYSTEM_PROMPT } from './prompts.js';
 export interface CompactProfile {
   name: string;
   location: string;
+  experienceYears?: number;
   coreSkills: string[];
   learningSkills: string[];
   summary: string;
+}
+
+export interface ExperienceRequirement {
+  minYears: number | null;
+  maxYears: number | null;
+  isMandatory: boolean;
+}
+
+export interface ExperienceCalibration {
+  adjustedScore: number;
+  penalty: number;
+  eligibilityMismatch: boolean;
+  requirement: ExperienceRequirement;
+  mismatchNote: string | null;
 }
 
 export interface PreFilterResult {
@@ -41,9 +56,126 @@ const ScoreItemSchema = z.object({
   score: z.number().min(0).max(100),
   reason: z.string().min(1),
   missingSkills: z.array(z.string()).default([]),
+  positiveMatches: z.array(z.string()).optional(),
+  roleAlignment: z.string().optional(),
+  experienceMismatch: z.string().optional(),
 });
 
 const ScoreBatchSchema = z.array(ScoreItemSchema);
+
+/**
+ * Extracts minimum and maximum years-of-experience requirements from job text
+ * and distinguishes mandatory requirements from preferred/nice-to-have mentions.
+ */
+export function extractExperienceRequirement(
+  text: string | null | undefined
+): ExperienceRequirement {
+  if (!text || !text.trim()) {
+    return { minYears: null, maxYears: null, isMandatory: false };
+  }
+
+  const normalized = text.replace(/\s+/g, ' ');
+  const rangeOrMinRegex =
+    /(?:minimum|min\.?|at\s+least|requires?|required)?\s*(\d{1,2})\s*(?:[-–—to]{1,3}\s*(\d{1,2}))?\s*\+?\s*(?:years?|yrs?)(?:\s+of)?\s*(?:relevant|professional|industry|software|frontend|backend|full[\s-]*stack|development|engineering)?\s*(?:experience|exp)?/gi;
+
+  let bestMin: number | null = null;
+  let bestMax: number | null = null;
+  let bestMandatory = false;
+
+  for (const match of normalized.matchAll(rangeOrMinRegex)) {
+    const startIdx = match.index ?? 0;
+    const minVal = Number(match[1]);
+    const maxVal = match[2] ? Number(match[2]) : null;
+    if (!Number.isFinite(minVal) || minVal <= 0 || minVal > 20) continue;
+
+    // Inspect surrounding clause (~50 chars before, ~40 chars after) for preferred vs mandatory cues.
+    const windowStart = Math.max(0, startIdx - 50);
+    const windowEnd = Math.min(normalized.length, startIdx + match[0].length + 40);
+    const context = normalized.slice(windowStart, windowEnd).toLowerCase();
+
+    const hasPreferredCue =
+      /\b(?:preferred|nice\s+to\s+have|good\s+to\s+have|bonus|plus|ideally|desirable)\b/i.test(
+        context
+      );
+    const hasMandatoryCue =
+      /\b(?:required|must\s+have|mandatory|minimum|at\s+least|min\.?)\b/i.test(
+        context
+      );
+    const isMandatory = hasMandatoryCue || !hasPreferredCue;
+
+    if (
+      bestMin === null ||
+      (isMandatory && !bestMandatory) ||
+      (isMandatory === bestMandatory && minVal > bestMin)
+    ) {
+      bestMin = minVal;
+      bestMax = maxVal && Number.isFinite(maxVal) && maxVal >= minVal ? maxVal : null;
+      bestMandatory = isMandatory;
+    }
+  }
+
+  return { minYears: bestMin, maxYears: bestMax, isMandatory: bestMandatory };
+}
+
+/**
+ * Applies a deterministic score calibration when a job's mandatory experience
+ * exceeds the candidate's verified professional experience (~1.5 years).
+ */
+export function applyExperienceCalibration(
+  rawScore: number,
+  jobText: string | null | undefined,
+  candidateYears = 1.5
+): ExperienceCalibration {
+  const requirement = extractExperienceRequirement(jobText);
+  const clampedRaw = Math.max(0, Math.min(100, Math.round(rawScore)));
+
+  if (requirement.minYears === null || requirement.minYears <= candidateYears) {
+    return {
+      adjustedScore: clampedRaw,
+      penalty: 0,
+      eligibilityMismatch: false,
+      requirement,
+      mismatchNote: null,
+    };
+  }
+
+  const gap = requirement.minYears - candidateYears;
+  if (!requirement.isMandatory) {
+    const minorPenalty = gap >= 3 ? 3 : 0;
+    return {
+      adjustedScore: Math.max(0, clampedRaw - minorPenalty),
+      penalty: minorPenalty,
+      eligibilityMismatch: false,
+      requirement,
+      mismatchNote: `Preferred ${requirement.minYears}+ yrs vs ~${candidateYears} yrs`,
+    };
+  }
+
+  let penalty = 0;
+  let maxCap = 100;
+  let eligibilityMismatch = false;
+
+  if (gap >= 3) {
+    penalty = 30;
+    maxCap = 55;
+    eligibilityMismatch = true;
+  } else if (gap >= 1.5) {
+    penalty = 15;
+    maxCap = gap >= 2 ? 69 : 74;
+    eligibilityMismatch = true;
+  } else {
+    penalty = 5;
+  }
+
+  const adjustedScore = Math.max(0, Math.min(maxCap, clampedRaw - penalty));
+  return {
+    adjustedScore,
+    penalty,
+    eligibilityMismatch,
+    requirement,
+    mismatchNote: `Mandatory ${requirement.minYears}+ yrs vs ~${candidateYears} yrs`,
+  };
+}
 
 /**
  * Deterministic pre-filter before any Gemini call:
@@ -124,11 +256,20 @@ function buildBatchPrompt(
   return [
     SCORING_SYSTEM_PROMPT,
     '',
+    'Scoring rubric:',
+    '- Technical skill match (Core skills count as verified; Learning skills do NOT count as production experience).',
+    '- Relevant professional experience & role alignment (frontend / backend / full stack).',
+    '- Experience requirement compatibility (mandatory vs preferred) & seniority mismatch.',
+    '- Location compatibility & JD completeness (do not score high solely on title match).',
+    '',
     'Candidate Profile:',
-    JSON.stringify(profile),
+    JSON.stringify({
+      ...profile,
+      experienceYears: profile.experienceYears ?? 1.5,
+    }),
     '',
     'Return a JSON array with one object per job:',
-    '[{"id":"...","score":0-100,"reason":"max 2 sentences","missingSkills":[]}]',
+    '[{"id":"...","score":0-100,"reason":"max 2 sentences","missingSkills":[],"positiveMatches":[],"roleAlignment":"...","experienceMismatch":"..."}]',
     '',
     'Jobs:',
     JSON.stringify(compactJobs),
@@ -202,12 +343,30 @@ export async function scoreAndSaveJobs(
         continue;
       }
 
-      const score = Math.round(scored.score);
-      const reason =
-        job.description === null
-          ? `${scored.reason} (title-only score)`
-          : scored.reason;
+      const candidateYears = profile.experienceYears ?? 1.5;
+      const calibration = applyExperienceCalibration(
+        scored.score,
+        job.description ?? job.title,
+        candidateYears
+      );
+      const score = calibration.adjustedScore;
+      const reasonParts = [scored.reason];
+      if (calibration.mismatchNote && calibration.eligibilityMismatch) {
+        reasonParts.push(`[${calibration.mismatchNote}]`);
+      }
+      if (job.description === null) {
+        reasonParts.push('(title-only score)');
+      }
+      const reason = reasonParts.join(' ');
       const status = score < options.minScore ? 'Skipped' : 'New';
+
+      console.log(
+        `[score] ${job.shortId} raw=${Math.round(scored.score)} final=${score} status=${status}` +
+          (calibration.mismatchNote ? ` exp="${calibration.mismatchNote}"` : '') +
+          (scored.missingSkills.length > 0
+            ? ` missing=${scored.missingSkills.slice(0, 5).join(',')}`
+            : '')
+      );
 
       const saved = await createJob(notion, jobsDbId, {
         ...job,
