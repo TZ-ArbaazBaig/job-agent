@@ -9,13 +9,15 @@ import {
 import {
   applyExperienceCalibration,
   extractExperienceRequirement,
+  isIncompleteDescription,
   scoreAndSaveJobs,
   type CompactProfile,
 } from '../src/ai/score.js';
 import type { MasterProfile } from '../src/ai/tailor.js';
+import { renderResumeTex } from '../src/resume/render.js';
 import { validateTailorPlan } from '../src/resume/validate.js';
 import type { SearchConfig } from '../src/sources/adzuna.js';
-import { fetchJoobleJobs } from '../src/sources/jooble.js';
+import { cleanJoobleSnippet, fetchJoobleJobs } from '../src/sources/jooble.js';
 import { normalizeJob } from '../src/sources/normalize.js';
 import type { Job } from '../src/types.js';
 
@@ -305,5 +307,44 @@ describe('Jooble regional diagnostic logging', () => {
     expect(logs).toContain('source=jooble region=remote host=jooble.org keyConfigured=true');
     expect(logs).not.toContain(inSecret);
     expect(logs).not.toContain(usSecret);
+  });
+
+  it('cleans malformed HTML and decodes entities in Jooble snippets', () => {
+    const cleaned = cleanJoobleSnippet(
+      '&nbsp;...<b>Develop</b> &amp; maintain &quot;React&quot; apps&#39; UI <i>unclosed'
+    );
+    expect(cleaned).toBe('...Develop & maintain "React" apps\' UI unclosed');
+    expect(cleanJoobleSnippet('   &nbsp;  ')).toBeNull();
+  });
+
+  it('flags truncated/incomplete JDs in scoring and renders clickable hyperref links in resume LaTeX', () => {
+    expect(isIncompleteDescription('&nbsp;...Short snippet...')).toBe(true);
+    expect(isIncompleteDescription('A'.repeat(400))).toBe(false);
+
+    const template = fs.readFileSync(
+      path.resolve(process.cwd(), 'data/resume_template.tex'),
+      'utf8'
+    );
+    const tex = renderResumeTex(template, masterProfile, {
+      summaryId: masterProfile.summaries[0].id,
+      coreSkillsOrder: ['React.js', 'TypeScript'],
+      learningSkills: [],
+      bullets: [{ id: masterProfile.experience[0].bullets[0].id }],
+      projectIds: [masterProfile.projects[0].id],
+      keywordsMatched: [],
+    });
+
+    expect(masterProfile.contact.links).toEqual([
+      'https://www.linkedin.com/in/arbaaz-baig-84b0782a6/',
+      'https://github.com/TZ-ArbaazBaig',
+      'https://personal-portfolio-alpha-snowy-69.vercel.app/',
+    ]);
+    expect(tex).toContain(
+      '\\href{https://www.linkedin.com/in/arbaaz-baig-84b0782a6/}{LinkedIn}'
+    );
+    expect(tex).toContain('\\href{https://github.com/TZ-ArbaazBaig}{GitHub}');
+    expect(tex).toContain(
+      '\\href{https://personal-portfolio-alpha-snowy-69.vercel.app/}{Portfolio}'
+    );
   });
 });

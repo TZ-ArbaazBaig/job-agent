@@ -1,6 +1,18 @@
+import * as cheerio from 'cheerio';
 import type { Job } from '../types.js';
 import type { SearchConfig } from './adzuna.js';
 import { normalizeJob } from './normalize.js';
+
+/**
+ * Strips HTML tags (including malformed markup) and decodes HTML entities
+ * from Jooble snippet text while preserving readable punctuation.
+ */
+export function cleanJoobleSnippet(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const decoded = cheerio.load(raw).text();
+  const cleaned = decoded.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  return cleaned || null;
+}
 
 interface JoobleJobItem {
   title?: string;
@@ -183,7 +195,9 @@ export async function fetchJoobleJobs(
                   : location,
               source: 'jooble',
               url: item.link,
-              description: typeof item.snippet === 'string' ? item.snippet : null,
+              description: cleanJoobleSnippet(
+                typeof item.snippet === 'string' ? item.snippet : null
+              ),
             })
           );
         }

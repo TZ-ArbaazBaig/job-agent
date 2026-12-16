@@ -64,6 +64,20 @@ const ScoreItemSchema = z.object({
 const ScoreBatchSchema = z.array(ScoreItemSchema);
 
 /**
+ * Returns true when a non-null job description looks like a truncated snippet
+ * (e.g., < 350 chars or starting/ending with an ellipsis) rather than a full JD.
+ */
+export function isIncompleteDescription(
+  description: string | null | undefined
+): boolean {
+  if (!description) return false;
+  const trimmed = description.trim();
+  if (!trimmed) return false;
+  if (trimmed.length < 350) return true;
+  return /^(?:\.\.\.|…)|(?:\.\.\.|…)$/.test(trimmed);
+}
+
+/**
  * Extracts minimum and maximum years-of-experience requirements from job text
  * and distinguishes mandatory requirements from preferred/nice-to-have mentions.
  */
@@ -248,6 +262,8 @@ function buildBatchPrompt(
     title: job.title,
     company: job.company,
     location: job.location,
+    descriptionComplete:
+      job.description !== null && !isIncompleteDescription(job.description),
     description: job.description
       ? job.description.slice(0, 1500)
       : null,
@@ -349,6 +365,8 @@ export async function scoreAndSaveJobs(
         job.description ?? job.title,
         candidateYears
       );
+      const incompleteJd =
+        job.description !== null && isIncompleteDescription(job.description);
       const score = calibration.adjustedScore;
       const reasonParts = [scored.reason];
       if (calibration.mismatchNote && calibration.eligibilityMismatch) {
@@ -356,12 +374,15 @@ export async function scoreAndSaveJobs(
       }
       if (job.description === null) {
         reasonParts.push('(title-only score)');
+      } else if (incompleteJd) {
+        reasonParts.push('(incomplete JD — verify full JD)');
       }
       const reason = reasonParts.join(' ');
       const status = score < options.minScore ? 'Skipped' : 'New';
 
       console.log(
         `[score] ${job.shortId} raw=${Math.round(scored.score)} final=${score} status=${status}` +
+          (incompleteJd ? ' incompleteJD=true' : '') +
           (calibration.mismatchNote ? ` exp="${calibration.mismatchNote}"` : '') +
           (scored.missingSkills.length > 0
             ? ` missing=${scored.missingSkills.slice(0, 5).join(',')}`

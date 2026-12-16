@@ -35,6 +35,33 @@ export function escapeLatex(input: string): string {
     .replace(/\^/g, '\\textasciicircum{}');
 }
 
+function escapeLatexUrl(url: string): string {
+  return url
+    .trim()
+    .replace(/\\/g, '')
+    .replace(/%/g, '\\%')
+    .replace(/#/g, '\\#');
+}
+
+function getLinkLabel(url: string): string {
+  const lower = url.toLowerCase();
+  if (lower.includes('linkedin.com')) return 'LinkedIn';
+  if (lower.includes('github.com')) return 'GitHub';
+  return 'Portfolio';
+}
+
+/**
+ * Formats a contact link as a clickable hyperref link when it is an HTTP(S) URL.
+ */
+export function formatContactLink(link: string): string {
+  const clean = link.trim();
+  if (!clean) return '';
+  if (/^https?:\/\//i.test(clean)) {
+    return `\\href{${escapeLatexUrl(clean)}}{${escapeLatex(getLinkLabel(clean))}}`;
+  }
+  return escapeLatex(clean);
+}
+
 /**
  * Renders a validated TailorPlan and MasterProfile into a complete LaTeX document.
  */
@@ -49,13 +76,13 @@ export function renderResumeTex(
     '';
 
   const contactParts = [
-    profile.contact.email,
-    profile.contact.phone,
-    profile.contact.location,
-    ...profile.contact.links,
-  ]
-    .filter(Boolean)
-    .map(escapeLatex);
+    profile.contact.email
+      ? `\\href{mailto:${escapeLatexUrl(profile.contact.email)}}{${escapeLatex(profile.contact.email)}}`
+      : '',
+    profile.contact.phone ? escapeLatex(profile.contact.phone) : '',
+    profile.contact.location ? escapeLatex(profile.contact.location) : '',
+    ...profile.contact.links.map(formatContactLink),
+  ].filter(Boolean);
 
   const selectedBulletMap = new Map(
     plan.bullets.map((b) => [b.id, b.text])
