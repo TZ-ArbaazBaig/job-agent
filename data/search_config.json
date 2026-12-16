@@ -1,9 +1,27 @@
 {
   "enableAdzuna": false,
-  "keywords": ["Flutter", "React", "Node.js", "Full Stack Developer"],
+  "keywords": [
+    "Software Engineer",
+    "Full Stack Developer",
+    "React Developer",
+    "Node.js Developer",
+    "Flutter Developer",
+    "Java Backend Developer"
+  ],
   "locations": ["Chennai", "Dubai", "Remote"],
   "adzunaCountries": ["in", "ae"],
-  "excludedTitleWords": ["intern", "internship", "sales", "unpaid", "telecaller", "bpo"],
+  "excludedTitleWords": [
+    "intern",
+    "internship",
+    "sales",
+    "unpaid",
+    "telecaller",
+    "bpo",
+    "lead",
+    "principal",
+    "staff",
+    "architect"
+  ],
   "scamPhrases": ["registration fee", "security deposit", "whatsapp only", "pay to apply"],
   "freeEmailDomains": ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com"],
   "maxJobsPerRun": 40

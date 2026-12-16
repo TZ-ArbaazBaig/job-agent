@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { Client } from '@notionhq/client';
 import { z } from 'zod';
@@ -79,6 +81,49 @@ describe('preFilterJob', () => {
       description: null,
     });
     expect(preFilterJob(valid, searchConfig)).toEqual({ pass: true });
+  });
+
+  it('applies data/search_config.json excludedTitleWords case-insensitively without blocking target roles', () => {
+    const repoSearchConfig = JSON.parse(
+      fs.readFileSync(
+        path.resolve(process.cwd(), 'data/search_config.json'),
+        'utf8'
+      )
+    ) as SearchConfig;
+
+    for (const excluded of [
+      'LEAD Developer',
+      'Principal Engineer',
+      'Staff Software Engineer',
+      'Cloud Architect',
+    ]) {
+      const job = normalizeJob({
+        title: excluded,
+        company: 'Acme',
+        location: 'Remote',
+        source: 'jooble',
+        url: 'https://example.com/excluded',
+      });
+      expect(preFilterJob(job, repoSearchConfig).pass).toBe(false);
+    }
+
+    for (const allowed of [
+      'Software Engineer',
+      'Full Stack Developer',
+      'React Developer',
+      'Node.js Developer',
+      'Flutter Developer',
+      'Java Backend Developer',
+    ]) {
+      const job = normalizeJob({
+        title: allowed,
+        company: 'Acme',
+        location: 'Chennai',
+        source: 'jooble',
+        url: 'https://example.com/allowed',
+      });
+      expect(preFilterJob(job, repoSearchConfig)).toEqual({ pass: true });
+    }
   });
 });
 
