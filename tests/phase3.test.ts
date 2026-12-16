@@ -175,7 +175,7 @@ describe('Adzuna and Jooble clients', () => {
       })
     );
 
-    const jobs = await fetchJoobleJobs('jooble-key', sampleSearchConfig);
+    const jobs = await fetchJoobleJobs({ inKey: 'jooble-key' }, sampleSearchConfig);
     expect(jobs).toHaveLength(1);
     expect(jobs[0].source).toBe('jooble');
     expect(jobs[0].canonicalUrl).toBe('https://jooble.org/desc/42');

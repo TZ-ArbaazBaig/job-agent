@@ -50,6 +50,8 @@ const baseSchema = z.object({
   ADZUNA_APP_ID: optionalNonEmpty,
   ADZUNA_APP_KEY: optionalNonEmpty,
   JOOBLE_API_KEY: optionalNonEmpty,
+  JOOBLE_IN_API_KEY: optionalNonEmpty,
+  JOOBLE_AE_API_KEY: optionalNonEmpty,
 
   UPSTASH_REDIS_REST_URL: optionalNonEmpty,
   UPSTASH_REDIS_REST_TOKEN: optionalNonEmpty,

@@ -290,7 +290,15 @@ async function main(): Promise<void> {
     },
     {
       name: 'jooble',
-      fetch: () => fetchJoobleJobs(cfg.JOOBLE_API_KEY ?? '', searchConfig),
+      fetch: () =>
+        fetchJoobleJobs(
+          {
+            defaultKey: cfg.JOOBLE_API_KEY,
+            inKey: cfg.JOOBLE_IN_API_KEY,
+            aeKey: cfg.JOOBLE_AE_API_KEY,
+          },
+          searchConfig
+        ),
     },
     {
       name: 'remotive',
