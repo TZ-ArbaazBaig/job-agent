@@ -12,18 +12,58 @@ export interface SendGmailInput {
   jobAgentId: string;
 }
 
+const STRICT_EMAIL_REGEX =
+  /^[^\s@<>(),;:"\\]+@[^\s@<>(),;:"\\]+\.[^\s@<>(),;:"\\]{2,}$/;
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function stripControlChars(value: string, replaceWith = ''): string {
+  let out = '';
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      out += replaceWith;
+    } else {
+      out += value[i];
+    }
+  }
+  return out;
+}
+
+function sanitizeAttachmentFilename(name: string): string {
+  const noCtrl = stripControlChars(name, '_');
+  const cleaned = noCtrl.replace(/["\\/;]+/g, '_').trim();
+  return cleaned || 'resume.pdf';
+}
+
 /**
  * Builds a base64url-encoded MIME email with a PDF attachment and X-Job-Agent-Id header.
  */
 export function buildRawMimeEmail(input: Omit<SendGmailInput, 'clientId' | 'clientSecret' | 'refreshToken'>): string {
-  const boundary = `job_agent_${input.jobAgentId}_${Date.now()}`;
-  const cleanSubject = input.subject.replace(/[\r\n]+/g, ' ').trim();
+  if (hasControlChars(input.to)) {
+    throw new Error('Invalid recipient email: control characters not allowed');
+  }
+  const cleanTo = input.to.trim();
+  if (!STRICT_EMAIL_REGEX.test(cleanTo)) {
+    throw new Error(`Invalid recipient email address: ${cleanTo}`);
+  }
+
+  const cleanJobAgentId = stripControlChars(input.jobAgentId, '').trim();
+  const boundary = `job_agent_${cleanJobAgentId}_${Date.now()}`;
+  const cleanSubject = stripControlChars(input.subject, ' ').replace(/\s+/g, ' ').trim();
+  const safeFilename = sanitizeAttachmentFilename(input.attachmentName);
   const base64Pdf = input.attachmentBuffer.toString('base64');
 
   const lines = [
-    `To: ${input.to}`,
+    `To: ${cleanTo}`,
     `Subject: ${cleanSubject}`,
-    `X-Job-Agent-Id: ${input.jobAgentId}`,
+    `X-Job-Agent-Id: ${cleanJobAgentId}`,
     'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
     '',
@@ -34,9 +74,9 @@ export function buildRawMimeEmail(input: Omit<SendGmailInput, 'clientId' | 'clie
     input.body,
     '',
     `--${boundary}`,
-    `Content-Type: application/pdf; name="${input.attachmentName}"`,
+    `Content-Type: application/pdf; name="${safeFilename}"`,
     'Content-Transfer-Encoding: base64',
-    `Content-Disposition: attachment; filename="${input.attachmentName}"`,
+    `Content-Disposition: attachment; filename="${safeFilename}"`,
     '',
     base64Pdf,
     `--${boundary}--`,

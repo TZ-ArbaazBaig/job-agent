@@ -1,5 +1,6 @@
 import type { Client } from '@notionhq/client';
 import { dispatchTailorWorkflow } from '../github/dispatch.js';
+import { getLocalDateAndHour } from '../jobs/summary.js';
 import { acquireLock, type RedisLockConfig } from '../locks/redisLock.js';
 import { reconcileUncertainSend } from '../mail/reconcile.js';
 import {
@@ -58,6 +59,8 @@ export interface HandlerDeps {
   githubRepo: string;
   dailySendCap: number;
   dryRun: boolean;
+  timezone?: string;
+  now?: Date;
   redis?: RedisLockConfig;
   reconcileFn?: typeof reconcileUncertainSend;
   sendGmailFn?: typeof sendGmailWithAttachment;
@@ -164,7 +167,23 @@ async function handleSendAction(
     return;
   }
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  if (
+    !deps.googleClientId.trim() ||
+    !deps.googleClientSecret.trim() ||
+    !deps.googleRefreshToken.trim()
+  ) {
+    await sendMessage(
+      deps.telegramToken,
+      deps.telegramChatId,
+      `Cannot send ${currentJob.title}: Gmail OAuth credentials are not configured.`
+    );
+    return;
+  }
+
+  const { dateIso: todayIso } = getLocalDateAndHour(
+    deps.now ?? new Date(),
+    deps.timezone ?? 'Asia/Kolkata'
+  );
   const sendsToday = await getSendsToday(deps.notion, deps.stateDbId, todayIso);
   if (sendsToday >= deps.dailySendCap) {
     await sendMessage(

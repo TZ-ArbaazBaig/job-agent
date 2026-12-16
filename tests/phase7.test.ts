@@ -443,4 +443,292 @@ describe('api/telegram.ts webhook security', () => {
     expect(cfg.DISPATCH_TOKEN).toBe('pat_123');
     expect(cfg.REPO).toBe('owner/job-agent');
   });
+
+  it('never invokes sendGmailFn when DRY_RUN=true or Gmail credentials are missing', async () => {
+    const notionUpdate = vi.fn().mockResolvedValue({});
+    const sendGmailFn = vi.fn();
+    const sentMessages: string[] = [];
+
+    const sampleJob = makeJob({
+      status: 'Notified',
+      recruiterEmail: 'hr@example.com',
+      resumeFileId: 'tg-file-1',
+    });
+
+    const mockNotion = {
+      databases: {
+        query: vi.fn().mockImplementation(async (arg: { database_id: string }) => {
+          if (arg.database_id === 'jobs-db') {
+            return {
+              results: [
+                {
+                  object: 'page',
+                  id: 'page-1',
+                  properties: {
+                    'Job Title': { type: 'title', title: [{ plain_text: sampleJob.title }] },
+                    Company: { type: 'rich_text', rich_text: [{ plain_text: sampleJob.company }] },
+                    Location: { type: 'rich_text', rich_text: [{ plain_text: sampleJob.location }] },
+                    Source: { type: 'select', select: { name: 'jooble' } },
+                    Link: { type: 'url', url: sampleJob.url },
+                    'Match Score': { type: 'number', number: 85 },
+                    'Score Reason': { type: 'rich_text', rich_text: [] },
+                    Status: { type: 'select', select: { name: 'Notified' } },
+                    'Applied Date': { type: 'date', date: null },
+                    'Follow-up Date': { type: 'date', date: null },
+                    'Recruiter Email': { type: 'email', email: 'hr@example.com' },
+                    'Resume File Name': { type: 'rich_text', rich_text: [{ plain_text: 'resume.pdf' }] },
+                    'Resume File ID': { type: 'rich_text', rich_text: [{ plain_text: 'tg-file-1' }] },
+                    'Learning Skills Used': { type: 'rich_text', rich_text: [] },
+                    'Email Subject': { type: 'rich_text', rich_text: [{ plain_text: 'Subj' }] },
+                    'Email Body': { type: 'rich_text', rich_text: [{ plain_text: 'Body' }] },
+                    'Job ID': { type: 'rich_text', rich_text: [{ plain_text: sampleJob.id }] },
+                    'Short ID': { type: 'rich_text', rich_text: [{ plain_text: sampleJob.shortId }] },
+                    Notes: { type: 'rich_text', rich_text: [] },
+                  },
+                },
+              ],
+            };
+          }
+          return { results: [] };
+        }),
+      },
+      pages: { update: notionUpdate },
+    } as unknown as Client;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/getFile')) {
+          return {
+            ok: true,
+            json: async () => ({ ok: true, result: { file_path: 'docs/r.pdf' } }),
+          };
+        }
+        if (url.includes('/file/bot')) {
+          return {
+            ok: true,
+            arrayBuffer: async () => new TextEncoder().encode('%PDF-1.4').buffer,
+          };
+        }
+        if (url.endsWith('/sendMessage')) {
+          const parsed = JSON.parse(String(init?.body ?? '{}')) as { text?: string };
+          if (parsed.text) sentMessages.push(parsed.text);
+        }
+        return { ok: true, json: async () => ({ ok: true, result: { message_id: 1 } }) };
+      })
+    );
+
+    // 1) Missing Gmail credentials must reject before Notion transitions to Sending
+    await handleTelegramUpdate(
+      {
+        update_id: 201,
+        callback_query: {
+          id: 'cb-cred',
+          data: `send:${sampleJob.shortId}`,
+          message: { message_id: 5, chat: { id: 8474045449 } },
+        },
+      },
+      {
+        notion: mockNotion,
+        jobsDbId: 'jobs-db',
+        stateDbId: 'state-db',
+        telegramToken: 'tok',
+        telegramChatId: '8474045449',
+        googleClientId: '',
+        googleClientSecret: 'sec',
+        googleRefreshToken: 'ref',
+        githubDispatchToken: 'pat',
+        githubRepo: 'o/r',
+        dailySendCap: 15,
+        dryRun: false,
+        sendGmailFn,
+      }
+    );
+
+    expect(sendGmailFn).not.toHaveBeenCalled();
+    expect(notionUpdate).not.toHaveBeenCalled();
+    expect(sentMessages.at(-1)).toContain('Gmail OAuth credentials are not configured');
+
+    // 2) DRY_RUN=true never invokes sendGmailFn even with valid credentials
+    await handleTelegramUpdate(
+      {
+        update_id: 202,
+        callback_query: {
+          id: 'cb-dry',
+          data: `send:${sampleJob.shortId}`,
+          message: { message_id: 5, chat: { id: 8474045449 } },
+        },
+      },
+      {
+        notion: mockNotion,
+        jobsDbId: 'jobs-db',
+        stateDbId: 'state-db',
+        telegramToken: 'tok',
+        telegramChatId: '8474045449',
+        googleClientId: 'cid',
+        googleClientSecret: 'sec',
+        googleRefreshToken: 'ref',
+        githubDispatchToken: 'pat',
+        githubRepo: 'o/r',
+        dailySendCap: 15,
+        dryRun: true,
+        sendGmailFn,
+      }
+    );
+
+    expect(sendGmailFn).not.toHaveBeenCalled();
+    expect(sentMessages.at(-1)).toContain('[DRY_RUN]');
+  });
+
+  it('rejects invalid recipients and CRLF injection, sanitizes attachment filename, and preserves Unicode + X-Job-Agent-Id', () => {
+    expect(() =>
+      buildRawMimeEmail({
+        to: 'not-an-email',
+        subject: 'Hi',
+        body: 'Body',
+        attachmentBuffer: Buffer.from('%PDF'),
+        attachmentName: 'resume.pdf',
+        jobAgentId: 'abc123',
+      })
+    ).toThrow(/Invalid recipient email/);
+
+    expect(() =>
+      buildRawMimeEmail({
+        to: 'hr@example.com\r\nBcc: evil@attacker.com',
+        subject: 'Hi',
+        body: 'Body',
+        attachmentBuffer: Buffer.from('%PDF'),
+        attachmentName: 'resume.pdf',
+        jobAgentId: 'abc123',
+      })
+    ).toThrow(/control characters/);
+
+    const encoded = buildRawMimeEmail({
+      to: 'hr@example.com',
+      subject: 'Application\r\nBcc: evil@attacker.com',
+      body: 'Hi Team — building React & Node.js apps! 🚀',
+      attachmentBuffer: Buffer.from('%PDF'),
+      attachmentName: 'resume"\r\nX-Injected: bad.pdf',
+      jobAgentId: 'job123',
+    });
+
+    const decoded = Buffer.from(encoded, 'base64url').toString('utf8');
+    expect(decoded).toContain('To: hr@example.com');
+    expect(decoded).toContain('X-Job-Agent-Id: job123');
+    expect(decoded).toContain('Subject: Application Bcc: evil@attacker.com');
+    expect(decoded).not.toContain('filename="resume"\r\n');
+    expect(decoded).toContain('Hi Team — building React & Node.js apps! 🚀');
+  });
+
+  it('uses Asia/Kolkata date boundary for daily send cap', async () => {
+    const notionUpdate = vi.fn().mockResolvedValue({});
+    const sendGmailFn = vi.fn();
+    const sentMessages: string[] = [];
+
+    // 2026-12-16T19:00:00Z is already 2026-12-17 00:30 IST!
+    const istNextDay = new Date('2026-12-16T19:00:00.000Z');
+
+    const mockNotion = {
+      databases: {
+        query: vi.fn().mockImplementation(async (arg: { database_id: string }) => {
+          if (arg.database_id === 'jobs-db') {
+            return {
+              results: [
+                {
+                  object: 'page',
+                  id: 'page-1',
+                  properties: {
+                    'Job Title': { type: 'title', title: [{ plain_text: 'Role' }] },
+                    Company: { type: 'rich_text', rich_text: [{ plain_text: 'Co' }] },
+                    Location: { type: 'rich_text', rich_text: [{ plain_text: 'Chennai' }] },
+                    Source: { type: 'select', select: { name: 'jooble' } },
+                    Link: { type: 'url', url: 'https://example.com' },
+                    'Match Score': { type: 'number', number: 85 },
+                    'Score Reason': { type: 'rich_text', rich_text: [] },
+                    Status: { type: 'select', select: { name: 'Notified' } },
+                    'Applied Date': { type: 'date', date: null },
+                    'Follow-up Date': { type: 'date', date: null },
+                    'Recruiter Email': { type: 'email', email: 'hr@example.com' },
+                    'Resume File Name': { type: 'rich_text', rich_text: [{ plain_text: 'resume.pdf' }] },
+                    'Resume File ID': { type: 'rich_text', rich_text: [{ plain_text: 'tg-1' }] },
+                    'Learning Skills Used': { type: 'rich_text', rich_text: [] },
+                    'Email Subject': { type: 'rich_text', rich_text: [{ plain_text: 'Subj' }] },
+                    'Email Body': { type: 'rich_text', rich_text: [{ plain_text: 'Body' }] },
+                    'Job ID': { type: 'rich_text', rich_text: [{ plain_text: 'a'.repeat(40) }] },
+                    'Short ID': { type: 'rich_text', rich_text: [{ plain_text: 'a'.repeat(12) }] },
+                    Notes: { type: 'rich_text', rich_text: [] },
+                  },
+                },
+              ],
+            };
+          }
+          // State DB has 15 sends on 2026-12-16 (UTC day), so 2026-12-17 IST must reset to 0!
+          return {
+            results: [
+              {
+                object: 'page',
+                id: 'state-1',
+                properties: {
+                  Value: {
+                    type: 'rich_text',
+                    rich_text: [{ plain_text: JSON.stringify({ date: '2026-12-16', count: 15 }) }],
+                  },
+                },
+              },
+            ],
+          };
+        }),
+      },
+      pages: { update: notionUpdate },
+    } as unknown as Client;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/getFile')) {
+          return { ok: true, json: async () => ({ ok: true, result: { file_path: 'docs/r.pdf' } }) };
+        }
+        if (url.includes('/file/bot')) {
+          return { ok: true, arrayBuffer: async () => new TextEncoder().encode('%PDF').buffer };
+        }
+        if (url.endsWith('/sendMessage')) {
+          const parsed = JSON.parse(String(init?.body ?? '{}')) as { text?: string };
+          if (parsed.text) sentMessages.push(parsed.text);
+        }
+        return { ok: true, json: async () => ({ ok: true, result: { message_id: 1 } }) };
+      })
+    );
+
+    await handleTelegramUpdate(
+      {
+        update_id: 203,
+        callback_query: {
+          id: 'cb-ist',
+          data: `send:${'a'.repeat(12)}`,
+          message: { message_id: 5, chat: { id: 8474045449 } },
+        },
+      },
+      {
+        notion: mockNotion,
+        jobsDbId: 'jobs-db',
+        stateDbId: 'state-db',
+        telegramToken: 'tok',
+        telegramChatId: '8474045449',
+        googleClientId: 'cid',
+        googleClientSecret: 'sec',
+        googleRefreshToken: 'ref',
+        githubDispatchToken: 'pat',
+        githubRepo: 'o/r',
+        dailySendCap: 15,
+        dryRun: true,
+        timezone: 'Asia/Kolkata',
+        now: istNextDay,
+        sendGmailFn,
+      }
+    );
+
+    // Must NOT be blocked by yesterday's 15 sends because it's already 2026-12-17 in IST!
+    expect(sentMessages.at(-1)).toContain('[DRY_RUN]');
+    expect(sentMessages.at(-1)).not.toContain('Daily send cap');
+  });
 });
