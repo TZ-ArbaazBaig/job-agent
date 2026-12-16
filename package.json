@@ -10,6 +10,8 @@
     "backfill": "tsx src/jobs/backfill.ts gmail",
     "import-csv": "tsx src/jobs/backfill.ts csv",
     "phase2:test-card": "tsx src/telegram/phase2Check.ts",
+    "mail:self-test": "tsx src/mail/selfTest.ts",
+    "mail:oauth": "tsx src/mail/oauthSetup.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src tests",
     "test": "vitest run",
